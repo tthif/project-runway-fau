@@ -4192,7 +4192,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         // Ajustes históricos confirmados pela produção, vinculados à Week oficial.
         const corrections = new Map([
             [3, new Map([['venus','SAFE'],['yvette ferrete','LOW'],['fio robert','LOW'],['thyco mia','BOTTOM'],['dolce & banana','OUT']])],
-            [4, new Map([['thyco mia','LOW + OUT'],['lince d\'oro','BOTTOM'],['dr chucodromo','BOTTOM + OUT'],['giuseppe cadura','LOW'],["l'amour",'SAFE'],['lamour','SAFE'],['wout ahi','SAFE']])]
+            [4, new Map([['thyco mia','LOW + OUT'],['lince d\'oro','BOTTOM'],['dr chucodromo','BOTTOM + OUT'],['giuseppe cadura','LOW'],["l'amour",'SAFE'],['lamour','SAFE'],['wout ahi','SAFE']])],
+            [6, new Map([['wout ahi','LOW'],['pabllah','SAFE']])]
         ]);
         return history.docs.map(doc=>({...doc.data(),round:doc.id}))
             .filter(round=>round.published!==false&&Array.isArray(round.rows)&&round.rows.length)
@@ -4472,13 +4473,13 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                         const pool=round.eliminationPool;
                         const validPool=Array.isArray(pool)&&pool.length===3&&
                             new Set(pool.map(entry=>fauArchiveExitUid(entry)||normalizeName(entry?.ate)).filter(Boolean)).size===3;
-                        // A produção confirmou que Wout foi IN pela vaga do acumulado na Week 06.
+                        // A produção confirmou Wout na vaga do menor acumulado na Week 06.
                         const corrected=fauArchiveWeekNumber(round.round,round)===6
                             ?round.rows.find(row=>normalizeName(row.ate)==='wout ahi'):null;
                         if(corrected){
                             const bottom=validPool&&pool.some(entry=>matchesPoolEntry(entry,corrected))
                                 ?pool.filter(entry=>!matchesPoolEntry(entry,corrected)):[];
-                            return {accumulated:corrected,bottom,corrected:true};
+                            return {accumulated:corrected,bottom};
                         }
                         if(!validPool)return null;
                         const accumulated=pool.filter(entry=>entry.qualification==='accumulated');
@@ -4574,7 +4575,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                         const saved=p.history.get(i)||'—';
                         const seats=poolSeats[i];
                         const marked=saved!=='—'&&matchesPoolEntry(seats?.accumulated,p);
-                        const v=marked&&(seats.corrected||baseOf(saved)==='BOTTOM')?'SAFE':
+                        const v=marked&&baseOf(saved)==='BOTTOM'?'SAFE':
                             saved!=='—'&&seats?.bottom.some(entry=>matchesPoolEntry(entry,p))?'BOTTOM':saved;
                         const display=v.replace(/^SAFE\b/,'IN');
                         const mark=marked?'<span class="fau-tr-pool-mark" role="img" aria-label="Vaga no Elimination Pool pelo menor acumulado">*</span>':'';
