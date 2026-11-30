@@ -1073,6 +1073,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
 .fau-tr-table td.fau-tr-bottom{background:#482530;border-left:2px solid #cb6880}
 .fau-tr-table td.fau-tr-out{background:#79293a;border-left:2px solid #dc7488}
 .fau-tr-pool-mark{color:#f4dcae;font-size:11px;font-weight:800;margin-left:2px;vertical-align:super;line-height:0}
+.fau-tr-pool-reason{display:block;margin-top:3px;color:#f4dcae;font-size:10px;font-weight:600;line-height:1.2;text-transform:none;white-space:normal}
 .fau-tr-pool-legend{width:100%;color:#d1b38b;padding-top:4px}
 .fau-tr-pool-legend b{font-size:14px}
 @media(max-width:640px){
@@ -4542,7 +4543,10 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                         // Os dois BOTTOM entram automaticamente; os demais integrantes do Pool recebem *.
                         const specialPool=(inPool && baseOf(v)!=='BOTTOM' && !(v==='OUT' && /BOTTOM/i.test(p.exitReason))) || (p.exitAt===i && /First Kill/.test(p.exitReason));
                         const display=v.replace(/^SAFE\b/,'IN');
-                        const mark=specialPool?'<sup class="fau-tr-pool-mark" aria-label="Elimination Pool pelo pior acumulado">*</sup>':'';
+                        // Week 05: Wout manteve IN e ocupou a vaga do menor acumulado.
+                        const confirmedAccumulatedPool=inPool&&display==='IN'&&fauArchiveWeekNumber(r.round,r)===5&&normalizeName(p.name)==='wout ahi';
+                        const mark=confirmedAccumulatedPool?'<sup class="fau-tr-pool-mark" aria-hidden="true">*</sup><span class="fau-tr-pool-reason" aria-label="Elimination Pool pelo menor acumulado">Menor acumulado</span>':
+                          specialPool?'<sup class="fau-tr-pool-mark" aria-label="Elimination Pool pelo pior acumulado">*</sup>':'';
                         if(p.exitAt===i){return `<td class="fau-tr-out">${esc(display)}${mark}</td>`;}
                         return `<td class="fau-tr-${cssStatus(v)}">${esc(display)}${mark}</td>`;
                       }).join('')}</tr>`).join('')}</tbody></table></div>
