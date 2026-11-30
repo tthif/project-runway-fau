@@ -4839,7 +4839,21 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
     const fauArchiveText=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLocaleLowerCase('pt-BR');
     let fauArchiveNavigation=null;
     const fauArchiveImage=value=>typeof value==='string'&&/^(https:\/\/|data:image\/(?:jpeg|png|webp);base64,)/i.test(value);
-    const fauArchiveAllowsLook=(state,reveal,look)=>{
+    const fauBeautyArchiveSlot=(look,sourceId=look.sourceLookId)=>{
+      const round=look.rodada??look.round;
+      const prefix=`${round}_${look.uid}_`;
+      // Os IDs da Workroom usam índice zero e confirmam a autoria junto da rodada.
+      const sourceSlot=round&&look.uid
+        ?sourceId===prefix+'0'?1:sourceId===prefix+'1'?2:null
+        :null;
+      if([1,2,'1','2'].includes(look.slot)){
+        const savedSlot=Number(look.slot);
+        return sourceSlot&&sourceSlot!==savedSlot?null:savedSlot;
+      }
+      return look.slot==null||[0,'0',''].includes(look.slot)?sourceSlot:null;
+    };
+    const fauArchiveUniqueImage=looks=>looks.length&&looks.every(look=>look.image===looks[0].image)?looks[0]:null;
+    const fauArchiveAllowsLook=(state,reveal,look,sourceId)=>{
       if(state.liberado!==true||!look.uid)return false;
       if(['theme_beauty_eye','theme_next_supreme'].includes(look.themeId)&&look.themeId!==state.themeId)return false;
       const slot=Number(look.slot);
@@ -4847,8 +4861,9 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         return reveal?.phase==='selected'&&Array.isArray(reveal.winners)&&reveal.winners.some(w=>w.uid===look.uid&&Number(w.slot)===slot);
       }
       if(state.themeId==='theme_beauty_eye'){
+        const beautySlot=fauBeautyArchiveSlot(look,sourceId);
         return reveal?.phase==='exhibition'&&Number(state.prazo||0)<=now()&&
-          (slot===1||(slot===2&&Array.isArray(reveal.assignments)&&reveal.assignments.some(a=>a.uid===look.uid&&a.sourceUid)));
+          (beautySlot===1||(beautySlot===2&&Array.isArray(reveal.assignments)&&reveal.assignments.some(a=>a.uid===look.uid&&a.sourceUid)));
       }
       return true;
     };
@@ -4911,7 +4926,9 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
           const look=doc.data();
           if(look.published!==true||look.kind!=='archive'||!fauArchiveImage(look.image))return;
           const round=roundKey(look.round);
-          publishedLooks.set(look.sourceLookId?JSON.stringify([round,look.sourceLookId]):doc.id,{...look,round});
+          publishedLooks.set(look.sourceLookId?JSON.stringify([round,look.sourceLookId]):doc.id,{
+            ...look,round,beautySlot:fauBeautyArchiveSlot(look)
+          });
         });
         const publications=[...publishedLooks.values()];
         const roundMetadata=new Map(publications.map(look=>[look.round,look]));
@@ -4992,8 +5009,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
           const ownLooks=publications.filter(x=>x.uid===p.uid&&typeof x.image==='string'&&/^(https:\/\/|data:image\/(?:jpeg|png|webp);base64,)/i.test(x.image));
           const exit=exitInfo(p);
           const sameWeek=ownLooks.filter(x=>archiveWeekNumber(x.round)===exit.week);
-          const original=sameWeek.filter(x=>Number(x.slot)===1);
-          const latest=exit.week===5?(original.length===1?original[0]:null):sameWeek.sort((a,b)=>fauArchiveSort(b.round,a.round))[0];
+          const latest=exit.week===5?fauArchiveUniqueImage(sameWeek.filter(x=>x.beautySlot===1)):
+            sameWeek.sort((a,b)=>fauArchiveSort(b.round,a.round))[0];
           const photo=latest?.image||p.fotoElenco||'';
           const exitLabel=exit.week!==null?`WEEK ${String(exit.week).padStart(2,'0')} · ${exit.reason}`:exit.reason;
           return `<article class="fau-archive-out-card"><div class="fau-archive-out-photo">${photo?`<img src="${esc(photo)}" loading="lazy" alt="${esc(p.ate||'Designer')}" class="${latest?'':'fau-archive-out-portrait'}">`:`<div class="fau-archive-out-placeholder"><i class="fa-solid fa-user" aria-hidden="true"></i><span>${esc(p.ate||'Designer')}</span></div>`}</div><div class="p-4"><span class="fau-archive-out-tag">OUT · AUF WIEDERSEHEN</span><h4 class="font-cinzel text-white text-xl mt-2">${esc(p.ate||'Designer')}</h4><p class="text-xs text-gray-400 mt-2">${esc(exitLabel)}</p>${exit.week===5&&latest?`<p class="text-xs text-fashion-gold mt-2">MY VISION · ${esc(latest.title||"")}</p><details class="text-xs mt-2"><summary>Ver conceito</summary><p>${esc(latest.description||"")}</p></details>`:""}${p.publicOutRealName?`<p class="text-xs text-fashion-gold mt-2">POR TRÁS DO DESIGNER: <strong>${esc(p.publicOutRealName)}</strong></p>`:''}</div></article>`;
@@ -5014,8 +5031,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         // Em desafios de múltiplos looks, a galeria não adivinha qual venceu.
         const findImage=(round,uid)=>{
           const candidates=publications.filter(x=>roundKey(x.round)===roundKey(round)&&x.uid===uid&&typeof x.image==='string'&&/^(https:\/\/|data:image\/(?:jpeg|png|webp);base64,)/i.test(x.image));
-          const eligible=archiveWeekNumber(round)===5?candidates.filter(x=>Number(x.slot)===1):candidates;
-          return eligible.length&&eligible.every(look=>look.image===eligible[0].image)?eligible[0]:null;
+          const eligible=archiveWeekNumber(round)===5?candidates.filter(x=>x.beautySlot===1):candidates;
+          return fauArchiveUniqueImage(eligible);
         };
         rounds.forEach(({round,rank,title})=>{
           const rows=Array.isArray(rank?.rows)?rank.rows:[];
@@ -9448,10 +9465,11 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
               let added=0;
               sources.forEach((doc,index)=>{
                 const look=doc.data();
-                if(targets[index].exists||!look||String(look.rodada)!==round||!fauArchiveAllowsLook(archiveState,reveal,look))return;
+                if(targets[index].exists||!look||String(look.rodada)!==round||!fauArchiveAllowsLook(archiveState,reveal,look,doc.id))return;
                 const image=[look.url,look.image,look.img,look.foto].find(fauArchiveImage);
                 if(!image)return;
-                tx.set(refs[index].target,{kind:'archive',round,title:String(look.titulo||look.title||look.ate||'Look').slice(0,LOOK_TITLE_MAX_LENGTH),description:String(look.mem||look.concept||look.conceito||'').slice(0,700),image,published:true,sourceLookId:doc.id,uid:look.uid,designer:look.ate||'',slot:look.slot||null,createdAt:now(),createdBy:actor});
+                const slot=archiveState.themeId==='theme_beauty_eye'?fauBeautyArchiveSlot(look,doc.id):look.slot||null;
+                tx.set(refs[index].target,{kind:'archive',round,title:String(look.titulo||look.title||look.ate||'Look').slice(0,LOOK_TITLE_MAX_LENGTH),description:String(look.mem||look.concept||look.conceito||'').slice(0,700),image,published:true,sourceLookId:doc.id,uid:look.uid,designer:look.ate||'',slot,createdAt:now(),createdBy:actor});
                 added++;
               });
               return added;
