@@ -1072,8 +1072,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
 .fau-tr-table td.fau-tr-low{background:#412a24;border-left:2px solid #b87852}
 .fau-tr-table td.fau-tr-bottom{background:#482530;border-left:2px solid #cb6880}
 .fau-tr-table td.fau-tr-out{background:#79293a;border-left:2px solid #dc7488}
-.fau-tr-pool-mark{color:#f4dcae;font-size:11px;font-weight:800;margin-left:2px;vertical-align:super;line-height:0}
-.fau-tr-pool-reason{display:block;margin-top:3px;color:#f4dcae;font-size:10px;font-weight:600;line-height:1.2;text-transform:none;white-space:normal}
+.fau-tr-pool-mark{color:#f4dcae;font-size:11px;font-weight:800;margin-right:3px}
 .fau-tr-pool-legend{width:100%;color:#d1b38b;padding-top:4px}
 .fau-tr-pool-legend b{font-size:14px}
 @media(max-width:640px){
@@ -4464,6 +4463,21 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                         return person;
                     };
                     const baseOf=v=>String(v||'').toUpperCase().match(/^(WIN|HIGH|SAFE|LOW|BOTTOM)\b/)?.[1]||'';
+                    const poolIdentity=entry=>fauArchiveExitUid(entry)||normalizeName(entry?.ate);
+                    const accumulatedSeats=rounds.map(round=>{
+                        const theme=round.themeId||fauThemeIdForRound(round.round);
+                        const pool=round.eliminationPool;
+                        if(['theme_traitors','theme_tarantino','theme_plaid_bay','theme_rest_in_style'].includes(theme)||
+                            !Array.isArray(pool)||pool.length!==3||new Set(pool.map(poolIdentity).filter(Boolean)).size!==3)return null;
+                        // No Pool tradicional, a terceira vaga é a única além dos dois BOTTOM oficiais.
+                        const bottom=round.rows.filter(row=>baseOf(row.status)==='BOTTOM');
+                        if(bottom.length!==2)return null;
+                        const remaining=pool.filter(entry=>{
+                            const uid=fauArchiveExitUid(entry);
+                            return !bottom.some(row=>uid?uid===fauArchiveExitUid(row):normalizeName(entry?.ate)===normalizeName(row.ate));
+                        });
+                        return remaining.length===1?remaining[0]:null;
+                    });
                     const departures=[
                         {week:0,name:'Sam McLean',reason:'SEM ENVIO'},
                         {week:0,name:'Pica Pablasso',reason:'SEM ENVIO'},
@@ -4512,8 +4526,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                         // ranking: only explicit official OUT or known departures count.
                         if(p.exitAt>=0){
                             for(let i=p.exitAt+1;i<rounds.length;i++)p.history.delete(i);
-                            const placement=p.history.get(p.exitAt);
-                            p.history.set(p.exitAt,placement&&placement!=='OUT'?`${placement} + OUT`:'OUT');
+                            p.history.set(p.exitAt,'OUT');
                         }
                     });
                     roster.sort((a,b)=>{
@@ -4536,21 +4549,15 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                       <thead><tr><th scope="col">DESIGNERS</th>${rounds.map(r=>`<th scope="col" title="${esc(fauRoundDisplayName(r.round,r))}">${esc(weekLabel(r))}</th>`).join('')}</tr></thead>
                       <tbody>${roster.map((p,index)=>`<tr class="${p.exitAt>=0?'fau-tr-eliminated':''}"><th scope="row"><span class="fau-tr-rank">${String(index+1).padStart(2,'0')}</span>${esc(p.name)}</th>${rounds.map((r,i)=>{
                         if(p.exitAt>=0&&i>p.exitAt)return '<td class="fau-tr-after" aria-label="Fora da competição"></td>';
+                        if(p.exitAt===i)return '<td class="fau-tr-out">OUT</td>';
                         const v=p.history.get(i)||'—';
-                        const pool=Array.isArray(r.eliminationPool)?r.eliminationPool:[];
-                        const inPool=pool.some(entry=>{const uid=fauArchiveExitUid(entry);return uid?uid===p.uid:normalizeName(entry?.ate)===normalizeName(p.name);});
-                        // A vaga do pior acumulado não substitui a classificação da Week.
-                        // Os dois BOTTOM entram automaticamente; os demais integrantes do Pool recebem *.
-                        const specialPool=(inPool && baseOf(v)!=='BOTTOM' && !(v==='OUT' && /BOTTOM/i.test(p.exitReason))) || (p.exitAt===i && /First Kill/.test(p.exitReason));
                         const display=v.replace(/^SAFE\b/,'IN');
-                        // Week 05: Wout manteve IN e ocupou a vaga do menor acumulado.
-                        const confirmedAccumulatedPool=inPool&&display==='IN'&&fauArchiveWeekNumber(r.round,r)===5&&normalizeName(p.name)==='wout ahi';
-                        const mark=confirmedAccumulatedPool?'<sup class="fau-tr-pool-mark" aria-hidden="true">*</sup><span class="fau-tr-pool-reason" aria-label="Elimination Pool pelo menor acumulado">Menor acumulado</span>':
-                          specialPool?'<sup class="fau-tr-pool-mark" aria-label="Elimination Pool pelo pior acumulado">*</sup>':'';
-                        if(p.exitAt===i){return `<td class="fau-tr-out">${esc(display)}${mark}</td>`;}
-                        return `<td class="fau-tr-${cssStatus(v)}">${esc(display)}${mark}</td>`;
+                        const seat=accumulatedSeats[i],uid=fauArchiveExitUid(seat);
+                        const marked=seat&&v!=='—'&&(uid?uid===p.uid:normalizeName(seat.ate)===normalizeName(p.name));
+                        const mark=marked?'<span class="fau-tr-pool-mark" role="img" aria-label="Vaga no Elimination Pool pelo menor acumulado">*</span>':'';
+                        return `<td class="fau-tr-${cssStatus(v)}">${mark}${esc(display)}</td>`;
                       }).join('')}</tr>`).join('')}</tbody></table></div>
-                      <div class="fau-tr-legend">${[['WIN','Vencedor'],['HIGH','Destaque'],['IN','Na competição'],['LOW','Desempenho baixo'],['BOTTOM','Entre os dois últimos'],['OUT','Eliminado']].map(([v,label])=>`<span><i class="fau-tr-dot fau-tr-${cssStatus(v)}"></i><b>${v}</b> ${label}</span>`).join('')}<span class="fau-tr-pool-legend"><b>*</b> Pior acumulado · Elimination Pool ou First Kill</span></div>`;
+                      <div class="fau-tr-legend">${[['WIN','Vencedor'],['HIGH','Destaque'],['IN','Na competição'],['LOW','Desempenho baixo'],['BOTTOM','Entre os dois últimos'],['OUT','Eliminado']].map(([v,label])=>`<span><i class="fau-tr-dot fau-tr-${cssStatus(v)}"></i><b>${v}</b> ${label}</span>`).join('')}<span class="fau-tr-pool-legend"><b>*</b> Vaga no Elimination Pool pelo menor acumulado</span></div>`;
                 }
             } catch(err) {
                 console.warn('Public Track Record unavailable',err);
