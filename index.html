@@ -7589,11 +7589,11 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                     <div id="adminOutput" class="bg-fashion-950 p-4 rounded border border-fashion-700 text-xs font-mono min-h-24"></div>
                 </div>
                             <section id="fauOfficialTitlesPanel" class="rounded-2xl border border-fashion-gold/40 bg-fashion-950 p-5 space-y-4">
-                  <div><p class="text-[10px] tracking-[.2em] text-fashion-gold">THE RESULTS DESK</p><h3 class="font-cinzel text-xl text-white">Títulos oficiais</h3><p class="text-xs text-gray-300">Registre os títulos somente após conferir a apuração e anunciar no WhatsApp.</p></div>
+                  <div><p class="text-[10px] tracking-[.2em] text-fashion-gold">THE RESULTS DESK</p><h3 class="font-cinzel text-xl text-white">Títulos oficiais</h3><p class="text-xs text-gray-300">Confira a apuração antes de anunciar no WhatsApp. O roteiro publica ranking e títulos juntos. Use Registrar títulos quando o ranking já estiver publicado separadamente.</p></div>
                   <button type="button" id="fauOfficialLoad" class="rounded border border-fashion-gold text-fashion-gold px-4 py-2 text-xs">CARREGAR DESIGNERS DA RODADA</button>
                   <div class="grid sm:grid-cols-2 gap-3">
                     <label class="text-xs text-gray-200 space-y-2">Ícone da Moda<select id="fauOfficialIcon" class="block w-full bg-fashion-900 border border-fashion-700 rounded p-3 text-white"><option value="">Carregue os Designers</option></select></label>
-                    <label class="text-xs text-gray-200 space-y-2">Fora de Moda<select id="fauOfficialFora" class="block w-full bg-fashion-900 border border-fashion-700 rounded p-3 text-white"><option value="">Carregue os Designers</option></select></label>
+                    <label class="text-xs text-gray-200 space-y-2">Fora de Moda<select id="fauOfficialFora" disabled class="block w-full bg-fashion-900 border border-fashion-700 rounded p-3 text-white"><option value="">Carregue os Designers</option></select></label>
                   </div>
                   <label class="block text-xs text-gray-200 space-y-2">Salvos pelo elenco (se aplicável)<select id="fauOfficialSaved" multiple size="4" class="block w-full bg-fashion-900 border border-fashion-700 rounded p-3 text-white"></select><span class="block text-gray-400">Selecione até dois, conforme a dinâmica da rodada.</span></label>
                   <div class="flex flex-wrap gap-2"><button type="button" id="fauOfficialCopy" class="rounded border border-fashion-gold px-4 py-2 text-xs text-fashion-gold">COPIAR PARA WHATSAPP</button><button type="button" id="fauOfficialPublish" class="rounded bg-fashion-gold px-4 py-2 text-xs text-black font-bold">REGISTRAR TÍTULOS</button></div>
@@ -8148,8 +8148,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 decisions.fdm=foraDecision||null;
               }
               const decisionPanel=(result,type)=>`<div class="rounded-lg border border-fashion-gold/40 bg-fashion-950 p-3 mt-3 space-y-2">
-                <p class="text-[10px] tracking-widest text-fashion-gold">${result?.uid?'LÍDER APÓS OS CRITÉRIOS':'DESEMPATE PENDENTE'}</p>
-                <p class="font-semibold text-white">${result?.uid?escPreview(label(result.uid)):'Ainda indefinido'}</p>
+                <p class="text-[10px] tracking-widest text-fashion-gold">${result?.uid?'LÍDER APÓS OS CRITÉRIOS':'SEM LÍDER APURADO'}</p>
+                <p class="font-semibold text-white">${result?.uid?escPreview(label(result.uid)):result?.pending?'Ainda indefinido':'Sem título com os dados atuais'}</p>
                 ${(result?.tied||[]).length>1?`<p class="text-xs text-amber-200">Empate nos votos: ${result.tied.map(id=>escPreview(label(id))).join(' · ')}</p>`:''}
                 <p class="text-xs text-gray-300">Critério: ${escPreview(result?.reason||'Maior número de votos')}</p>
                 ${(result?.tied||[]).length>1?`<p class="text-xs text-gray-400">Ordem: votos → ${type==='veto'?'melhor nota da rodada → melhor acumulado':'pior nota da rodada → pior acumulado'}.</p>`:''}
@@ -9035,7 +9035,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             if(published!==!!officialRows||(published&&!sameResultRows(previous.rows,officialRows)))throw new Error('O ranking mudou. Recarregue antes de concluir a publicação.');
             if(titles&&(isCastBallotTypeOpen(state,'veto')||isCastBallotTypeOpen(state,'fdm')))throw new Error('Encerre as votações de Ícone e Fora de Moda antes de publicar os títulos.');
             const oldTitles=titleSnapshot?.data();
-            if(oldTitles?.published===true&&(oldTitles.icon!==titles.icon||oldTitles.fora!==titles.fora))throw new Error('Os títulos já registrados divergem da apuração. Confira antes de publicar.');
+            if(oldTitles?.published===true&&(oldTitles.icon!==titles.icon||(oldTitles.fora||oldTitles.fdm||null)!==titles.fora))throw new Error('Os títulos já registrados divergem da apuração. Confira antes de publicar.');
             if(!published){
               const {round,actor}=context;
               const {restaScores,...displayRanking}=ranking;
@@ -9289,31 +9289,30 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
           const {rows}=ranking;
           const winner=planned?rows[0]:rows.find(row=>/^WIN(?:NER)?(?:\b|\s|\()/i.test(row.status||''));
           if(!winner)throw new Error('Não foi possível identificar o vencedor no ranking oficial.');
-          const iconResult=await fauResolveIcon(round);
+          const [iconResult,foraResult,oldTitles]=await Promise.all([
+            fauResolveIcon(round),
+            tallyVotes('fdm',round).then(counts=>fauResolveForaPreview(round,counts)),
+            context.titles.get()
+          ]);
           if(iconResult.pending||!rows.some(row=>row.uid===iconResult.uid))throw new Error('Não foi possível resolver o Ícone da Moda entre os classificados: '+iconResult.reason);
-          const votes=await tallyVotes('fdm');
-          const rankedFora=Object.entries(votes).filter(([,n])=>n>0).sort((a,b)=>b[1]-a[1]);
-          const oldTitles=await db.collection('fau_titulos_publicos').doc(round).get();
-          const titles=oldTitles.exists?oldTitles.data():{};
-          let fora=titles.fora||'';
-          if(!fora&&rankedFora.length){
-            const leaders=rankedFora.filter(x=>x[1]===rankedFora[0][1]);
-            if(leaders.length===1)fora=leaders[0][0];
-          }
-          if(!fora||!rows.some(x=>x.uid===fora))throw new Error('Fora de Moda empatado ou sem votos. Resolva o desempate antes de publicar.');
+          const titles=oldTitles.data();
+          if(!titles?.published&&foraResult.pending)throw new Error('Fora de Moda: '+foraResult.reason);
+          const fora=titles?.published?(titles.fora||titles.fdm||null):foraResult.uid;
+          if(fora&&!rows.some(x=>x.uid===fora))throw new Error('O Fora de Moda apurado não consta entre os classificados. Confira a apuração.');
           const label=uid=>rows.find(x=>x.uid===uid)?.ate||uid;
-          if(!productionConfirm(`PUBLICAR TUDO DA RODADA ${round}?\n${winner.status}: ${label(winner.uid)}\nÍcone da Moda: ${label(iconResult.uid)}\nFora de Moda: ${label(fora)}\nRanking: ${rows.length} Designers\n\nO site exibirá classificações, sem notas individuais.`))return;
+          const foraLabel=fora?label(fora):titles?.published?'Sem título registrado':`Sem título — ${foraResult.reason}`;
+          if(!productionConfirm(`PUBLICAR TUDO DA RODADA ${round}?\n${winner.status}: ${label(winner.uid)}\nÍcone da Moda: ${label(iconResult.uid)}\nFora de Moda: ${foraLabel}\nRanking: ${rows.length} Designers\n\nO site exibirá classificações, sem notas individuais.`))return;
           const privateScores=await fauPrivateScoresForRanking(context,standings,rows);
           const publicRows=published?publicSaved.data().rows:await publicRankingRows(rows);
           const stateUpdate={...planned?.stateUpdate,rankingLiberado:true,winUid:winner.uid};
           await commitResults(context,{
             ranking,publicRows,stateUpdate,drafts:planned?.drafts,
             officialRows:published?rows:null,
-            titles:{icon:iconResult.uid,fora,saved:titles.saved||[]},
+            titles:{icon:iconResult.uid,fora,saved:titles?.saved||[]},
             privateScores,
             action:'official_results_published_together'
           });
-          deskStatus.textContent='Vencedor, ranking, Ícone da Moda e Fora de Moda publicados. As criações entram no acervo pela liberação da passarela.';
+          deskStatus.textContent=`Vencedor, ranking e Ícone da Moda publicados. Fora de Moda: ${foraLabel}. As criações entram no acervo pela liberação da passarela.`;
           showToast('Todos os resultados publicados!');
         });
         // Desempate oficial do Ícone: votos > ranking da rodada > acumulado.
@@ -9365,7 +9364,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         };
             const fauResolveForaPreview=async(round, counts)=>{
                 const entries=Object.entries(counts).filter(([,v])=>Number(v)>0);
-                if(!entries.length)return {uid:null,reason:'Aguardando os primeiros votos.',tied:[],pending:true};
+                if(!entries.length)return {uid:null,reason:'Nenhum voto registrado.',tied:[]};
                 const highest=Math.max(...entries.map(([,v])=>Number(v)));
                 const tied=entries.filter(([,v])=>Number(v)===highest).map(([uid])=>uid);
                 if(tied.length===1)return {uid:tied[0],reason:'Maior número de votos.',tied};
@@ -9389,29 +9388,36 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 const previous=score(all.docs.filter(d=>String(d.data().rodada)!==String(round)));
                 const min=Math.min(...finalists.map(uid=>previous.get(uid)||0));
                 const last=finalists.filter(uid=>Math.abs((previous.get(uid)||0)-min)<0.000001);
-                return last.length===1?{uid:last[0],reason:'Desempate: pior acumulado anterior à rodada.',tied}:{uid:null,reason:'Empate persistente após os critérios disponíveis. Título indefinido.',tied,pending:true};
+                return last.length===1?{uid:last[0],reason:'Desempate: pior acumulado anterior à rodada.',tied}:{uid:null,reason:'Empate persistente após os critérios oficiais.',tied};
             };
         // Títulos oficiais: registro explícito pós-WhatsApp; nunca apurar votos pela interface pública.
-        const fauOfficialIds=['fauOfficialIcon','fauOfficialFora','fauOfficialSaved'];
         const fauOfficialGet=()=>({icon:$('#fauOfficialIcon')?.value||'',fora:$('#fauOfficialFora')?.value||'',saved:Array.from($('#fauOfficialSaved')?.selectedOptions||[]).map(o=>o.value)});
         if ($('#fauOfficialLoad')) $('#fauOfficialLoad').onclick=safeExec(async()=>{
           const round=String(globalState.rodada||'');if(!round)throw new Error('Selecione uma rodada.');
-          const [snap,profiles]=await Promise.all([db.collection('ranking_historico').doc(round).get(),getAtelierNamesMap()]);
-          const rows=snap.exists?(snap.data().rows||[]).filter(x=>x.uid&&x.ate):Object.entries(profiles).map(([uid,ate])=>({uid,ate}));
+          const snap=await db.collection('ranking_historico').doc(round).get();
+          const history=snap.data();
+          const rows=history?.published===true
+            ?(history.rows||[]).filter(row=>row.uid&&row.ate)
+            :(await db.collection('perfis').where('role','==','estilista').get()).docs
+                .filter(doc=>{const profile=doc.data();return profile.ate&&!profile.disabled&&!profile.out;})
+                .map(doc=>({uid:doc.id,ate:doc.data().ate}));
           if(!rows.length)throw new Error('Nenhum Designer encontrado. Confira os perfis cadastrados.');
           const options=rows.map(x=>`<option value="${esc(x.uid)}">${esc(x.ate)}</option>`).join('');
           $('#fauOfficialIcon').innerHTML='<option value="">Sem título / não apurado</option>'+options;
           $('#fauOfficialFora').innerHTML='<option value="">Sem título / não apurado</option>'+options;
           $('#fauOfficialSaved').innerHTML=options;
           const old=await db.collection('fau_titulos_publicos').doc(round).get();
-          if(old.exists){const d=old.data();$('#fauOfficialIcon').value=d.icon||'';$('#fauOfficialFora').value=d.fora||'';Array.from($('#fauOfficialSaved').options).forEach(o=>o.selected=(d.saved||[]).includes(o.value));}
+          const recorded=old.data();
+          if(recorded)Array.from($('#fauOfficialSaved').options).forEach(o=>o.selected=(recorded.saved||[]).includes(o.value));
           const resolved=await fauResolveIcon(round);
           $('#fauOfficialIcon').value=resolved.uid||'';
           $('#fauOfficialIcon').disabled=true;
           const fora=await fauResolveForaPreview(round,await tallyVotes('fdm',round));
-          if(!old.data()?.published)$('#fauOfficialFora').value=fora.uid||'';
+          const foraUid=(recorded?.published?(recorded.fora||recorded.fdm):fora.uid)||'';
+          $('#fauOfficialFora').value=foraUid;
           const names=uid=>rows.find(r=>r.uid===uid)?.ate||uid;
-          $('#fauOfficialStatus').textContent=(resolved.provisional?'PRÉVIA CONFIDENCIAL · ':'')+'Ícone apurado automaticamente: '+(resolved.uid?names(resolved.uid):'Sem título')+' — '+resolved.reason+' · Fora de Moda: '+(fora.uid?names(fora.uid):'Aguardando definição')+(resolved.tied.length>1?' · Empatados em votos: '+resolved.tied.map(names).join(', '):'')+'.';
+          const foraStatus=foraUid?names(foraUid):!recorded?.published&&fora.pending?'Aguardando apuração':'Sem título';
+          $('#fauOfficialStatus').textContent=(resolved.provisional?'PRÉVIA CONFIDENCIAL · ':'')+'Ícone apurado automaticamente: '+(resolved.uid?names(resolved.uid):'Sem título')+' — '+resolved.reason+' · Fora de Moda: '+foraStatus+(recorded?.published?' (registrado)':' — '+fora.reason);
         });
         if ($('#fauOfficialCopy')) $('#fauOfficialCopy').onclick=safeExec(async()=>{
           const d=fauOfficialGet();const label=id=>Array.from($('#fauOfficialIcon')?.options||[]).find(o=>o.value===id)?.textContent||'Não atribuído';
@@ -9421,13 +9427,19 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         if ($('#fauOfficialPublish')) $('#fauOfficialPublish').onclick=safeExec(async()=>{
           const context=resultContext();
           const {round}=context,d=fauOfficialGet();
-          const resolved=await fauResolveIcon(round);
+          const [historySnap,publicSnap,resolved,fora]=await Promise.all([
+            context.history.get(),context.publicHistory.get(),fauResolveIcon(round),
+            tallyVotes('fdm',round).then(counts=>fauResolveForaPreview(round,counts))
+          ]);
+          if(!officialRanking(historySnap.data(),publicSnap.data()))throw new Error('Use Publicar resultados no Roteiro de Produção para publicar o ranking e os títulos juntos.');
           if(resolved.pending)throw new Error(resolved.reason+'. Aguarde a apuração oficial.');
+          if(fora.pending)throw new Error('Fora de Moda: '+fora.reason);
+          if(d.fora!==(fora.uid||''))throw new Error('Fora de Moda divergente da apuração automática. Recarregue os títulos.');
           if(resolved.provisional&&!globalState.notasEncerradas)throw new Error('Encerre as notas dos jurados antes de registrar o Ícone. A prévia já está disponível.');
           if(d.icon!==(resolved.uid||''))throw new Error('Ícone divergente da apuração automática. Recarregue os títulos.');
           if(d.saved.length>2)throw new Error('Selecione no máximo dois Designers salvos.');
           if(d.saved.length!==new Set(d.saved).size)throw new Error('Seleção duplicada.');
-          if(!productionConfirm('Você já anunciou os títulos no WhatsApp e conferiu os desempates? Eles ficarão visíveis no After Show.'))return;
+          if(!productionConfirm('Você já anunciou os títulos no WhatsApp e conferiu os desempates? Eles ficarão visíveis no After Show.'+(fora.uid?'':'\n\nFora de Moda sem título: '+fora.reason)))return;
           const auditRef=db.collection('auditoria_producao').doc();
           await db.runTransaction(async tx=>{
             const state=await readResultState(tx,context);
@@ -9437,8 +9449,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             if(!state.notasEncerradas||isCastBallotTypeOpen(state,'veto')||isCastBallotTypeOpen(state,'fdm'))throw new Error('Encerre as notas e as votações de Ícone e Fora de Moda antes de registrar os títulos.');
             if(state.resultsInputVersion!==context.state.resultsInputVersion||!fauSameStateValue(state.castVoteLocks,context.state.castVoteLocks))throw new Error('A apuração mudou. Recarregue os títulos.');
             const eligible=new Set(history.data().rows.map(row=>row.uid));
-            if(!eligible.has(d.icon)||!eligible.has(d.fora)||d.saved.some(uid=>!eligible.has(uid)))throw new Error('Selecione os títulos entre os Designers classificados na rodada.');
-            tx.set(context.titles,{...d,round,published:true,updatedAt:now(),updatedBy:context.actor},{merge:true});
+            if(!eligible.has(d.icon)||(fora.uid&&!eligible.has(fora.uid))||d.saved.some(uid=>!eligible.has(uid)))throw new Error('Selecione os títulos entre os Designers classificados na rodada.');
+            tx.set(context.titles,{...d,fora:fora.uid,round,published:true,updatedAt:now(),updatedBy:context.actor},{merge:true});
             writeResultAudit(tx,auditRef,context,'official_titles_published',{round,icon:!!d.icon,fora:!!d.fora,saved:d.saved.length});
           });
           $('#fauOfficialStatus').textContent='Títulos registrados. Sincronizando looks liberados…';
