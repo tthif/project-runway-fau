@@ -4463,20 +4463,34 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                         return person;
                     };
                     const baseOf=v=>String(v||'').toUpperCase().match(/^(WIN|HIGH|SAFE|LOW|BOTTOM)\b/)?.[1]||'';
-                    const poolIdentity=entry=>fauArchiveExitUid(entry)||normalizeName(entry?.ate);
-                    const accumulatedSeats=rounds.map(round=>{
+                    const matchesPoolEntry=(entry,person)=>{
+                        const uid=fauArchiveExitUid(entry);
+                        return uid?uid===person.uid:!!entry?.ate&&normalizeName(entry.ate)===normalizeName(person.ate||person.name);
+                    };
+                    const poolSeats=rounds.map(round=>{
                         const theme=round.themeId||fauThemeIdForRound(round.round);
                         const pool=round.eliminationPool;
+                        const validPool=Array.isArray(pool)&&pool.length===3&&
+                            new Set(pool.map(entry=>fauArchiveExitUid(entry)||normalizeName(entry?.ate)).filter(Boolean)).size===3;
+                        // A produção confirmou que Wout foi IN pela vaga do acumulado na Week 06.
+                        const corrected=fauArchiveWeekNumber(round.round,round)===6
+                            ?round.rows.find(row=>normalizeName(row.ate)==='wout ahi'):null;
+                        if(corrected){
+                            const bottom=validPool&&pool.some(entry=>matchesPoolEntry(entry,corrected))
+                                ?pool.filter(entry=>!matchesPoolEntry(entry,corrected)):[];
+                            return {accumulated:corrected,bottom,corrected:true};
+                        }
+                        if(!validPool)return null;
+                        const accumulated=pool.filter(entry=>entry.qualification==='accumulated');
+                        const classifiedBottom=pool.filter(entry=>entry.qualification==='weekly-bottom');
+                        if(accumulated.length===1&&classifiedBottom.length===2)return {accumulated:accumulated[0],bottom:classifiedBottom};
                         if(['theme_traitors','theme_tarantino','theme_plaid_bay','theme_rest_in_style'].includes(theme)||
-                            !Array.isArray(pool)||pool.length!==3||new Set(pool.map(poolIdentity).filter(Boolean)).size!==3)return null;
-                        // No Pool tradicional, a terceira vaga é a única além dos dois BOTTOM oficiais.
+                            pool.some(entry=>entry.qualification))return null;
+                        // O histórico antigo só permite inferir a vaga quando os dois BOTTOM estão documentados.
                         const bottom=round.rows.filter(row=>baseOf(row.status)==='BOTTOM');
                         if(bottom.length!==2)return null;
-                        const remaining=pool.filter(entry=>{
-                            const uid=fauArchiveExitUid(entry);
-                            return !bottom.some(row=>uid?uid===fauArchiveExitUid(row):normalizeName(entry?.ate)===normalizeName(row.ate));
-                        });
-                        return remaining.length===1?remaining[0]:null;
+                        const remaining=pool.filter(entry=>!bottom.some(row=>matchesPoolEntry(entry,row)));
+                        return remaining.length===1?{accumulated:remaining[0],bottom:[]}:null;
                     });
                     const departures=[
                         {week:0,name:'Sam McLean',reason:'SEM ENVIO'},
@@ -4550,10 +4564,12 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                       <tbody>${roster.map((p,index)=>`<tr class="${p.exitAt>=0?'fau-tr-eliminated':''}"><th scope="row"><span class="fau-tr-rank">${String(index+1).padStart(2,'0')}</span>${esc(p.name)}</th>${rounds.map((r,i)=>{
                         if(p.exitAt>=0&&i>p.exitAt)return '<td class="fau-tr-after" aria-label="Fora da competição"></td>';
                         if(p.exitAt===i)return '<td class="fau-tr-out">OUT</td>';
-                        const v=p.history.get(i)||'—';
+                        const saved=p.history.get(i)||'—';
+                        const seats=poolSeats[i];
+                        const marked=saved!=='—'&&matchesPoolEntry(seats?.accumulated,p);
+                        const v=marked&&(seats.corrected||baseOf(saved)==='BOTTOM')?'SAFE':
+                            saved!=='—'&&seats?.bottom.some(entry=>matchesPoolEntry(entry,p))?'BOTTOM':saved;
                         const display=v.replace(/^SAFE\b/,'IN');
-                        const seat=accumulatedSeats[i],uid=fauArchiveExitUid(seat);
-                        const marked=seat&&v!=='—'&&(uid?uid===p.uid:normalizeName(seat.ate)===normalizeName(p.name));
                         const mark=marked?'<span class="fau-tr-pool-mark" role="img" aria-label="Vaga no Elimination Pool pelo menor acumulado">*</span>':'';
                         return `<td class="fau-tr-${cssStatus(v)}">${mark}${esc(display)}</td>`;
                       }).join('')}</tr>`).join('')}</tbody></table></div>
@@ -6817,7 +6833,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                         const [fresh,published]=await Promise.all([tx.get(ref),tx.get(history)]);
                         const state=fresh.data()||{},oldPool=published.data()?.eliminationPool;
                         if(!isAdmin||String(state.rodada)!==round||state.urna!==true||fauSalvationPoolReady(state.themeId,state.berlinda)||state.resultsInputVersion!==version)throw new Error('O estado da urna mudou. Confira os indicados oficiais.');
-                        if(oldPool?.length&&!fauSameStateValue(oldPool,pool))throw new Error('Já existem indicados oficiais no histórico. Revise o registro.');
+                        if(oldPool?.length&&!fauSameStateValue(oldPool.map(({uid,ate})=>({uid,ate})),pool.map(({uid,ate})=>({uid,ate}))))throw new Error('Já existem indicados oficiais no histórico. Revise o registro.');
                         tx.set(history,{eliminationPool:pool},{merge:true});
                         tx.update(ref,{berlinda:pool});
                     });
@@ -7173,12 +7189,14 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             });
         };
 
+    const fauCompareWeeklyStandings=(a,b)=>b.rd-a.rd||b.tot-a.tot;
     const fauStandardPoolFromStandings=standings=>{
-        const ordered=[...standings].sort((a,b)=>b.rd-a.rd||b.tot-a.tot);
+        const ordered=[...standings].sort(fauCompareWeeklyStandings);
         if(ordered.length<4||ordered.some(row=>!Number.isFinite(row.rd)||!Number.isFinite(row.tot)))throw new Error('Não há notas suficientes para formar o Elimination Pool.');
         const bottom=ordered.slice(-2);
         const third=[...ordered].sort((a,b)=>a.tot-b.tot||a.rd-b.rd).find(row=>row.uid!==ordered[0].uid&&!bottom.some(item=>item.uid===row.uid));
-        const pool=[...bottom,third].filter(Boolean).map(({uid,ate})=>({uid,ate}));
+        const pool=bottom.map(({uid,ate})=>({uid,ate,qualification:'weekly-bottom'}));
+        if(third)pool.push({uid:third.uid,ate:third.ate,qualification:'accumulated'});
         if(pool.length!==3||new Set(pool.map(row=>row.uid)).size!==3)throw new Error('Não foi possível identificar três indicados diferentes.');
         return pool;
     };
@@ -8874,6 +8892,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
           tx.set(ref,{action,details,round:context.round,actor:context.actor,actorName:context.actorName||'Produção',at:firebase.firestore.FieldValue.serverTimestamp()});
         };
         const prepareRoundRanking=async(state,standings)=>{
+            standings=[...standings].sort(fauCompareWeeklyStandings);
             if(state.themeId==='theme_plaid_bay' && await restaState()) throw new Error('Ranking já publicado: não recalcule a classificação durante ou depois do Resta Um.');
             const count = standings.length;
             const isFinal = state.fase === 'final';
@@ -9002,8 +9021,12 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
               const previousPool=publicPrevious?.eliminationPool;
               if(previousPool?.length&&(!Array.isArray(pool)||JSON.stringify(previousPool.map(row=>row.uid).sort())!==JSON.stringify(pool.map(row=>row.uid).sort())))throw new Error('Os indicados divergem do Pool já registrado.');
               const episode={themeId:state.themeId||fauThemeIdForRound(round),weekNumber:fauArchiveWeekNumber(round,state)};
+              const qualifications=new Map((previousPool||[]).map(row=>[row.uid,row.qualification]));
               tx.set(context.publicHistory,{rodada,rows:publicRows,classificationSlots,...episode,
-                ...(Array.isArray(pool)?{eliminationPool:pool.map(({uid,ate})=>({uid,ate}))}:{})},{merge:true});
+                ...(Array.isArray(pool)?{eliminationPool:pool.map(({uid,ate,qualification})=>{
+                    const recorded=qualifications.get(uid)||qualification;
+                    return recorded?{uid,ate,qualification:recorded}:{uid,ate};
+                })}:{})},{merge:true});
               tx.set(context.history,{...ranking,published:true,publishedAt:firebase.firestore.FieldValue.serverTimestamp(),publishedBy:actor,
                 ...(titles?{resultsComplete:true}:{})},{merge:true});
             }else{
@@ -9670,7 +9693,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 if(opening&&poolToOpen.length){
                     const historicalPool=historical?.eliminationPool||[];
                     if(historicalPool.length&&JSON.stringify(historicalPool.map(row=>row.uid).sort())!==JSON.stringify(poolToOpen.map(row=>row.uid).sort()))throw new Error('Os indicados divergem do Pool já registrado.');
-                    if(!historicalPool.length)tx.set(context.publicHistory,{eliminationPool:poolToOpen},{merge:true});
+                    if(!historicalPool.length||(!historicalPool.some(row=>row.qualification)&&poolToOpen.every(row=>row.qualification)))
+                        tx.set(context.publicHistory,{eliminationPool:poolToOpen},{merge:true});
                 }
                 tx.update(roundStateRef,{urna:opening,salvationBallotVersion:(Number(state.salvationBallotVersion)||0)+1,...(opening?{berlinda:poolToOpen}:{})});
                 writeResultAudit(tx,auditRef,context,'ballot_visibility_changed',{open:opening});
