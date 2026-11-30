@@ -4268,6 +4268,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         if(currentUser.role!=='estilista') {navigate('home');return;}
         const uid=currentUser.uid;
         let fauLatestScoredWeek=null;
+        let hasPrivateScore=false;
+        let hasPublishedParticipation=false;
         const refreshLatestWeekFact=()=>{
           if(!fauLatestScoredWeek)return;
           const facts=document.querySelectorAll('#fauMyLegacyHighlights .fau-profile-fact');
@@ -4353,7 +4355,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             // Reduz o espaço vazio de contas sem resultados; preserva os módulos para futuras rodadas.
             const scorePanel=$('#fauMyScore');
             const criteriaPanel=$('#fauMyCriteria')?.closest('.fau-profile-panel');
-            if(scorePanel)scorePanel.hidden=played.length===0;
+            hasPublishedParticipation=played.length>0;
+            if(scorePanel)scorePanel.hidden=!hasPublishedParticipation&&!hasPrivateScore;
             if(criteriaPanel)criteriaPanel.hidden=played.length===0;
             if(timeline)timeline.hidden=played.length===0;const momentsPanel=$('#fauMyMoments');if(momentsPanel)momentsPanel.hidden=played.length===0;
             if(!played.length){const emptyMeta=$('#fauMyLegacyMeta');if(emptyMeta)emptyMeta.textContent='Sua trajetória começa aqui.';}
@@ -4423,17 +4426,22 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         try{
             sub(db.doc(`desempenho_privado/${uid}`),summary=>{
                 if(currentUser.uid!==uid||activeTab!=='meu_perfil')return;
-                const data=summary.exists?summary.data():null,avg=Number(data?.acumulado);
-                const valid=!!data&&Number.isFinite(avg)&&avg>=0;
+                const data=summary.exists?summary.data():null;
+                const avg=fauNumericScore(data?.acumulado,Infinity);
+                const valid=avg!==null;
                 const slot=$('#fauMyScore');
                 const chart=$('#fauMyCriteria');if(chart)chart.innerHTML=fauCriteriaChart(data?.criteriosVisuais);
                 if(slot){
-                    const weeks=Object.entries(data?.porSemana||{}).filter(([week,value])=>week&&Number.isFinite(Number(value))).sort(([a],[b])=>{const na=Number(fauWeekLabel(a).match(/WEEK\s+(\d+)/)?.[1]),nb=Number(fauWeekLabel(b).match(/WEEK\s+(\d+)/)?.[1]);return Number.isFinite(na)&&Number.isFinite(nb)?nb-na:String(b).localeCompare(String(a),'pt-BR');});
-                    const latest=weeks.map(([week])=>({label:fauWeekLabel(week),number:Number(fauWeekLabel(week).match(/WEEK\s+(\d+)/i)?.[1])||0})).sort((a,b)=>b.number-a.number)[0];
-                    fauLatestScoredWeek=latest?.number?latest:null;
+                    const weeks=Object.entries(data?.porSemana||{}).filter(([week,value])=>week&&fauNumericScore(value,Infinity)!==null).sort(([a],[b])=>{const na=Number(fauWeekLabel(a).match(/WEEK\s+(\d+)/)?.[1]),nb=Number(fauWeekLabel(b).match(/WEEK\s+(\d+)/)?.[1]);return Number.isFinite(na)&&Number.isFinite(nb)?nb-na:String(b).localeCompare(String(a),'pt-BR');});
+                    const latest=weeks[0];
+                    const label=latest?fauWeekLabel(latest[0]):'';
+                    const number=Number(label.match(/WEEK\s+(\d+)/i)?.[1])||0;
+                    fauLatestScoredWeek=number?{label,number}:null;
+                    hasPrivateScore=valid||!!latest;
+                    slot.hidden=!hasPublishedParticipation&&!hasPrivateScore;
                     refreshLatestWeekFact();
                     const fmt=v=>Number(v).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
-                    slot.innerHTML=`<small>PONTUAÇÃO ACUMULADA</small><strong>${valid?fmt(avg):'—'}<em>${valid?' pontos':''}</em></strong><span>${valid?'Seu total oficial na temporada':'Aguardando publicação do resultado'}</span>${valid?`<details class="fau-weekly-score-details"><summary aria-label="Ver pontuação de cada semana">VER PONTUAÇÃO POR WEEK <i class="fas fa-chevron-down" aria-hidden="true"></i></summary><div class="fau-weekly-score-list">${weeks.length?weeks.map(([week,value])=>`<div class="fau-weekly-score-row"><span>${esc(fauWeekLabel(week))}</span><b>${fmt(value)} pontos</b></div>`).join(''):'<p class="fau-weekly-score-empty">Histórico de pontuações ainda não sincronizado. A produção pode atualizar os acumulados privados.</p>'}</div></details>`:''}`;
+                    slot.innerHTML=`<small>PONTUAÇÃO ACUMULADA</small><strong>${valid?fmt(avg):'—'}<em>${valid?' pontos':''}</em></strong><span>${valid?'Seu total oficial na temporada':'Aguardando pontuação acumulada'}</span>${latest?`<div class="fau-weekly-score-row mt-3"><span>Última nota · ${esc(label)}</span><b>${fmt(latest[1])} pontos</b></div>`:''}${valid||latest?`<details class="fau-weekly-score-details"><summary aria-label="Ver pontuação de cada semana">VER PONTUAÇÃO POR WEEK <i class="fas fa-chevron-down" aria-hidden="true"></i></summary><div class="fau-weekly-score-list">${weeks.length?weeks.map(([week,value])=>`<div class="fau-weekly-score-row"><span>${esc(fauWeekLabel(week))}</span><b>${fmt(value)} pontos</b></div>`).join(''):'<p class="fau-weekly-score-empty">Histórico de pontuações ainda não sincronizado. A produção pode atualizar os acumulados privados.</p>'}</div></details>`:''}`;
                 }
             });
         }catch(err){console.warn('Private dossier unavailable',err);const slot=$('#fauMyScore');if(slot)slot.innerHTML='<small>PONTUAÇÃO ACUMULADA</small><strong>—</strong><span>Não foi possível carregar a pontuação</span>';}
@@ -7016,6 +7024,18 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             if(missing.length)throw new Error(stage+': '+missing.join(', ')+'.');
         };
 
+        const fauLatestOfficialEvaluations=(evaluations,looks,round,jury)=>{
+            const byLook=new Map(looks.map(doc=>[doc.id,doc.data()]));
+            const latest=new Map();
+            for(const evaluation of evaluations){
+                const look=byLook.get(evaluation.look);
+                if(String(evaluation.rodada)!==round||!jury.has(evaluation.jurado)||!look||look.uid!==evaluation.alvo)continue;
+                const key=JSON.stringify([evaluation.jurado,evaluation.look]);
+                if(!latest.has(key)||Number(evaluation.t||0)>Number(latest.get(key).t||0))latest.set(key,evaluation);
+            }
+            return [...latest.values()];
+        };
+
         const computeSeasonStandings = async ({allowIncomplete=false}={}) => {
             const [profilesSnap, evalsSnap, penaltiesSnap] = await Promise.all([
                 db.collection('perfis').where('role', '==', 'estilista').get(),
@@ -7036,19 +7056,12 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 if(beauty&&(state.phase==='first'||Number(globalState.prazo)>now()))throw new Error('Aguarde o encerramento da segunda etapa.');
                 requiredJury=await fauResultJury(round,evaluations,beauty?state.juryUids:null,beauty);
             }
-            const lookSnap=!allowIncomplete&&round?await db.collection('looks').where('rodada','==',globalState.rodada).get():null;
-            const currentLooks=new Map(requiredJury?lookSnap.docs.map(doc=>[doc.id,doc.data()]):[]);
-            const latestScores=new Map();
-            for(const evaluation of evaluations){
-                const look=currentLooks.get(evaluation.look);
-                if(String(evaluation.rodada)!==round||!requiredJury?.has(evaluation.jurado)||!look||look.uid!==evaluation.alvo)continue;
-                const key=JSON.stringify([evaluation.jurado,evaluation.look]);
-                if(!latestScores.has(key)||Number(evaluation.t||0)>Number(latestScores.get(key).t||0))latestScores.set(key,evaluation);
-            }
+            const lookSnap=!allowIncomplete&&round?await workroomRoundLooks(globalState.rodada).get():null;
+            const latestScores=requiredJury?fauLatestOfficialEvaluations(evaluations,lookSnap.docs,round,requiredJury):[];
             const evaluationsByLook = new Map();
             const pendingDesigners = new Set();
             const ratedLooks=new Map();
-            const scoreInputs=requiredJury?[...evaluations.filter(e=>String(e.rodada)!==round),...latestScores.values()]:evaluations;
+            const scoreInputs=requiredJury?[...evaluations.filter(e=>String(e.rodada)!==round),...latestScores]:evaluations;
             for(const evaluation of scoreInputs){
                 const evaluationRound=String(evaluation.rodada??'');
                 if(!evaluation.alvo||!evaluationRound)continue;
@@ -7088,7 +7101,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                     if(finalists.size!==3||activeStylists.length!==3||activeStylists.some(profile=>!finalists.has(profile.id)))
                         throw new Error('Confirme os três finalistas oficiais antes de apurar a Grande Final.');
                 }
-                fauRequireScoredSlots(activeStylists,lookSnap.docs,[...latestScores.values()],round,beauty?[1,2]:[1,2,3,4],requiredJury,beauty?'Beauty':'Grande Final');
+                fauRequireScoredSlots(activeStylists,lookSnap.docs,latestScores,round,beauty?[1,2]:[1,2,3,4],requiredJury,beauty?'Beauty':'Grande Final');
             }
             const penaltyMap=new Map(penaltiesSnap.docs.map(d=>[String(d.data().rodada||'')+'_'+String(d.data().uid||''),Number(d.data().percentual)||0]));
             const rows = activeStylists.map(doc => {
@@ -8940,6 +8953,17 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             drafts.push({kind:'ranking',payload:{ranking,stateUpdate}});
             return {ranking,stateUpdate,drafts};
         };
+        const fauPrivateScoresForRanking=async(context,standings,rows)=>{
+          const {round,state}=context;
+          const officialIds=new Set(rows.map(row=>row.uid));
+          const scores=standings.filter(row=>officialIds.has(row.uid)&&Number.isFinite(row.rd)&&Number.isFinite(row.tot));
+          const criteria=await fauPublishedCriteriaProfiles(round,scores.map(row=>row.uid));
+          const stamp=now();
+          return scores.map(({uid,rd,tot})=>({
+            uid,acumulado:tot,rodada:state.rodada,porSemana:{[round]:rd},
+            criteriosVisuais:criteria.get(uid)||null,ultimaRodada:rd,atualizadoEm:stamp
+          }));
+        };
         const commitResults=async(context,{ranking,publicRows,stateUpdate,officialRows=null,titles=null,privateScores=[],drafts=[],action})=>{
           const auditRef=db.collection('auditoria_producao').doc();
           await db.runTransaction(async tx=>{
@@ -9131,9 +9155,24 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             if(history.published===true&&officialRanking(history,publicReports.get(doc.id)))official.set(String(history.rodada??doc.id),history);
           });
           if(!official.size)throw new Error('Nenhuma rodada oficialmente publicada no histórico privado. Nada foi alterado.');
+          const evaluations=evalSnap.docs.map(doc=>doc.data());
+          const beautyRounds=new Set([...official].filter(([round,history])=>{
+            const themeId=history.themeId||publicReports.get(round)?.themeId||
+              (String(globalState.rodada)===round?globalState.themeId:null)||fauThemeIdForRound(round);
+            return themeId==='theme_beauty_eye';
+          }).map(([round])=>round));
+          const beautyRatings=await Promise.all([...beautyRounds].map(async round=>{
+            const [twist,looks]=await Promise.all([db.doc(`beauty_dinamicas/${round}`).get(),workroomRoundLooks(round).get()]);
+            const jury=await fauResultJury(round,evaluations,twist.data()?.juryUids,true);
+            const rated=fauLatestOfficialEvaluations(evaluations,looks.docs,round,jury);
+            const ranked=new Set(official.get(round).rows.map(row=>String(row.uid)));
+            fauRequireScoredSlots(profileSnap.docs.filter(doc=>ranked.has(doc.id)),looks.docs,rated,round,[1,2],jury,'Beauty');
+            return rated;
+          }));
+          const scoreInputs=[...evaluations.filter(row=>!beautyRounds.has(String(row.rodada))),...beautyRatings.flat()];
           const scores=new Map();
-          evalSnap.docs.forEach(doc=>{
-            const a=doc.data(),round=String(a.rodada??''),uid=String(a.alvo??''),total=fauEvaluationTotal(a);
+          scoreInputs.forEach(a=>{
+            const round=String(a.rodada??''),uid=String(a.alvo??''),total=fauEvaluationTotal(a);
             if(!official.has(round)||!uid||!a.look||!Number.isFinite(total)||total<0||total>50)return;
             const h=official.get(round);
             if(!h.rows.some(r=>String(r.uid)===uid))return;
@@ -9152,7 +9191,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
           for(const [key,lookAverages] of byRound){
             const cut=key.indexOf('|'),round=key.slice(0,cut),uid=key.slice(cut+1);
             const mode=globalState.modos?.[round];
-            const rawScore=mode==='media' ? lookAverages.reduce((a,b)=>a+b,0)/lookAverages.length : lookAverages.reduce((a,b)=>a+b,0);
+            const rawScore=mode==='media'&&!beautyRounds.has(round) ? lookAverages.reduce((a,b)=>a+b,0)/lookAverages.length : lookAverages.reduce((a,b)=>a+b,0);
             const penalty=Math.max(0,Math.min(100,penaltyMap.get(round+'_'+uid)||0));
             const score=rawScore*(1-penalty/100);
             if(!byUid.has(uid))byUid.set(uid,{total:0,rounds:[],porSemana:{}});
@@ -9210,19 +9249,14 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
           if(!fora||!rows.some(x=>x.uid===fora))throw new Error('Fora de Moda empatado ou sem votos. Resolva o desempate antes de publicar.');
           const label=uid=>rows.find(x=>x.uid===uid)?.ate||uid;
           if(!productionConfirm(`PUBLICAR TUDO DA RODADA ${round}?\n${winner.status}: ${label(winner.uid)}\nÍcone da Moda: ${label(iconResult.uid)}\nFora de Moda: ${label(fora)}\nRanking: ${rows.length} Designers\n\nO site exibirá classificações, sem notas individuais.`))return;
-          const criteriaProfiles=await fauPublishedCriteriaProfiles(round,rows.map(row=>row.uid));
-          const officialIds=new Set(rows.map(row=>row.uid));
-          const stamp=now();
+          const privateScores=await fauPrivateScoresForRanking(context,standings,rows);
           const publicRows=published?publicSaved.data().rows:await publicRankingRows(rows);
           const stateUpdate={...planned?.stateUpdate,rankingLiberado:true,winUid:winner.uid};
           await commitResults(context,{
             ranking,publicRows,stateUpdate,drafts:planned?.drafts,
             officialRows:published?rows:null,
             titles:{icon:iconResult.uid,fora,saved:titles.saved||[]},
-            privateScores:standings.filter(score=>officialIds.has(score.uid)).map(score=>({
-              uid:score.uid,acumulado:score.tot,rodada:state.rodada,porSemana:{[round]:score.rd},
-              criteriosVisuais:criteriaProfiles.get(score.uid)||null,ultimaRodada:score.rd,atualizadoEm:stamp
-            })),
+            privateScores,
             action:'official_results_published_together'
           });
           deskStatus.textContent='Vencedor, ranking, Ícone da Moda e Fora de Moda publicados. As criações entram no acervo pela liberação da passarela.';
@@ -10769,7 +10803,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const output=$('#adminOutput');
             output.innerHTML='<p class="text-fashion-gold font-bold">🔒 Prévia preparada. Nenhum resultado foi divulgado.</p>'+printTable(standings);
             if(!productionConfirm('PUBLICAÇÃO OFICIAL: liberar ranking, WIN e Elimination Pool aos perfis autorizados? Revise antes de confirmar.'))return;
-            await commitResults(context,{ranking,publicRows:await publicRankingRows(ranking.rows),stateUpdate,drafts,action:'ranking_published'});
+            const privateScores=await fauPrivateScoresForRanking(context,standings,ranking.rows);
+            await commitResults(context,{ranking,publicRows:await publicRankingRows(ranking.rows),stateUpdate,drafts,privateScores,action:'ranking_published'});
             output.innerHTML = `
                 <p class="text-green-400 font-bold mb-2 font-cinzel">Classificação publicada no The Runway!</p>
                 ${stateUpdate.berlinda?.length ? `<p><strong>THE ELIMINATION POOL:</strong> ${stateUpdate.berlinda.map(b => esc(b.ate)).join(', ')}</p>` : '<p class="text-blue-300"><strong>Rodada Não Eliminatória:</strong> Ninguém na berlinda!</p>'}
