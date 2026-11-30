@@ -4457,7 +4457,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                         const normalized=normalizeName(name);
                         const key=uid ? `uid:${uid}` : `name:${normalized}`;
                         let person=people.get(key)||(!uid?byName.get(normalized):null);
-                        if(!person){person={name,history:new Map(),lastSeen:-1,lastRank:Infinity,exitAt:-1,exitReason:''};people.set(key,person);}
+                        if(!person){person={name,history:new Map(),latestRank:Infinity,lastRank:Infinity,exitAt:-1,exitReason:''};people.set(key,person);}
                         if(uid){people.set(`uid:${uid}`,person);person.uid=uid;}
                         byName.set(normalized,person);
                         return person;
@@ -4499,6 +4499,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                         {week:1,name:'Aogust Flintherin',reason:'ELIMINATION POOL'},
                         {week:2,name:'Dolce & Banana',reason:'ELIMINATION POOL'}
                     ];
+                    const lastIndex=rounds.length-1;
                     rounds.forEach((r,roundIndex)=>r.rows.forEach((entry,position)=>{
                         const name=String(entry.ate||'Designer').trim();
                         const person=ensurePerson(name,String(entry.uid||'').trim());
@@ -4507,7 +4508,11 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                         // Keep the classification of the judged work, including BOTTOM.
                         const placement=baseOf(status);
                         if(placement||status)person.history.set(roundIndex,placement||status.replace(/\s*\+\s*OUT\b/g,''));
-                        person.lastSeen=Math.max(person.lastSeen,roundIndex);
+                        if(roundIndex===lastIndex){
+                            const explicitRank=Number(entry.position??entry.posicao??entry.rank??entry.place??entry.pos);
+                            if(placement||(status&&!/\bOUT\b/.test(status))||(Number.isInteger(explicitRank)&&explicitRank>0))
+                                person.latestRank=position;
+                        }
                         person.lastRank=position;
                         if(/\bOUT\b/.test(status)&&person.exitAt<0){person.exitAt=roundIndex;person.exitReason=/\bBOTTOM\b/.test(status)?'Eliminado no Elimination Pool após ficar no BOTTOM da rodada.':'Eliminado nesta rodada.';}
                     }));
@@ -4533,7 +4538,6 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                     const firstKill=byName.get('thýco mia')||byName.get('thyco mia');
                     if(firstKill?.exitAt===tarantinoIndex&&tarantinoIndex>=0&&!recordedDepartures.has(firstKill.uid))
                         firstKill.exitReason='Eliminado pelo pior acumulado (First Kill).';
-                    const lastIndex=rounds.length-1;
                     const roster=[...new Set(people.values())];
                     roster.forEach(p=>{
                         // Do not manufacture eliminations for a Designer absent from a
@@ -4544,6 +4548,11 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                         }
                     });
                     roster.sort((a,b)=>{
+                        // A ordem da última classificação publicada precede as marcações de Pool e OUT.
+                        const aRank=a.exitAt>=0&&a.exitAt<lastIndex?Infinity:a.latestRank;
+                        const bRank=b.exitAt>=0&&b.exitAt<lastIndex?Infinity:b.latestRank;
+                        if(aRank!==bRank)return aRank-bRank;
+                        if(Number.isFinite(aRank))return a.lastRank-b.lastRank||collator.compare(a.name,b.name);
                         const aOut=a.exitAt>=0,bOut=b.exitAt>=0;
                         if(aOut!==bOut)return aOut?1:-1;
                         if(aOut){
@@ -4552,8 +4561,6 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                             const exitPriority=p=>/BOTTOM/i.test(p.exitReason)?1:0;
                             return exitPriority(b)-exitPriority(a)||a.lastRank-b.lastRank||collator.compare(a.name,b.name);
                         }
-                        const aPresent=a.history.has(lastIndex),bPresent=b.history.has(lastIndex);
-                        if(aPresent!==bPresent)return aPresent?-1:1;
                         return a.lastRank-b.lastRank||collator.compare(a.name,b.name);
                     });
                     const cssStatus=v=>({WIN:'win',HIGH:'high',TOP:'high',SAFE:'safe',IN:'safe',LOW:'low',BOTTOM:'bottom',OUT:'out'})[baseOf(v)||String(v||'').split(/\s*\+\s*/)[0].trim()]||'empty';
