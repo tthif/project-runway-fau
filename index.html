@@ -4468,18 +4468,22 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                         const uid=fauArchiveExitUid(entry);
                         return uid?uid===person.uid:!!entry?.ate&&normalizeName(entry.ate)===normalizeName(person.ate||person.name);
                     };
+                    const confirmedAccumulated=new Map([[3,'wout ahi'],[4,'thyco mia'],[6,'wout ahi']]);
+                    const accumulatedMark='<span class="fau-tr-pool-mark" role="img" aria-label="Menor acumulado elegível">*</span>';
                     const poolSeats=rounds.map(round=>{
+                        const week=fauArchiveWeekNumber(round.round,round);
                         const theme=round.themeId||fauThemeIdForRound(round.round);
                         const pool=round.eliminationPool;
                         const validPool=Array.isArray(pool)&&pool.length===3&&
                             new Set(pool.map(entry=>fauArchiveExitUid(entry)||normalizeName(entry?.ate)).filter(Boolean)).size===3;
-                        // A produção confirmou Wout na vaga do menor acumulado na Week 06.
-                        const corrected=fauArchiveWeekNumber(round.round,round)===6
-                            ?round.rows.find(row=>normalizeName(row.ate)==='wout ahi'):null;
-                        if(corrected){
-                            const bottom=validPool&&pool.some(entry=>matchesPoolEntry(entry,corrected))
+                        // As marcações históricas confirmadas prevalecem sobre inferências do Pool.
+                        const confirmed=confirmedAccumulated.get(week);
+                        if(confirmed){
+                            const corrected=round.rows.find(row=>fauArchiveText(row.ate)===confirmed);
+                            if(!corrected)return null;
+                            const bottom=week===6&&validPool&&pool.some(entry=>matchesPoolEntry(entry,corrected))
                                 ?pool.filter(entry=>!matchesPoolEntry(entry,corrected)):[];
-                            return {accumulated:corrected,bottom};
+                            return {accumulated:corrected,bottom,markElimination:week===4};
                         }
                         if(!validPool)return null;
                         const accumulated=pool.filter(entry=>entry.qualification==='accumulated');
@@ -4571,17 +4575,18 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                       <thead><tr><th scope="col">DESIGNERS</th>${rounds.map(r=>`<th scope="col" title="${esc(fauRoundDisplayName(r.round,r))}">${esc(weekLabel(r))}</th>`).join('')}</tr></thead>
                       <tbody>${roster.map((p,index)=>`<tr class="${p.exitAt>=0?'fau-tr-eliminated':''}"><th scope="row"><span class="fau-tr-rank">${String(index+1).padStart(2,'0')}</span>${esc(p.name)}</th>${rounds.map((r,i)=>{
                         if(p.exitAt>=0&&i>p.exitAt)return '<td class="fau-tr-after" aria-label="Fora da competição"></td>';
-                        if(p.exitAt===i)return '<td class="fau-tr-out">OUT</td>';
-                        const saved=p.history.get(i)||'—';
                         const seats=poolSeats[i];
-                        const marked=saved!=='—'&&matchesPoolEntry(seats?.accumulated,p);
+                        const accumulated=matchesPoolEntry(seats?.accumulated,p);
+                        if(p.exitAt===i)return `<td class="fau-tr-out">${accumulated&&seats.markElimination?accumulatedMark:''}OUT</td>`;
+                        const saved=p.history.get(i)||'—';
+                        const marked=saved!=='—'&&accumulated;
                         const v=marked&&baseOf(saved)==='BOTTOM'?'SAFE':
                             saved!=='—'&&seats?.bottom.some(entry=>matchesPoolEntry(entry,p))?'BOTTOM':saved;
                         const display=v.replace(/^SAFE\b/,'IN');
-                        const mark=marked?'<span class="fau-tr-pool-mark" role="img" aria-label="Vaga no Elimination Pool pelo menor acumulado">*</span>':'';
+                        const mark=marked?accumulatedMark:'';
                         return `<td class="fau-tr-${cssStatus(v)}">${mark}${esc(display)}</td>`;
                       }).join('')}</tr>`).join('')}</tbody></table></div>
-                      <div class="fau-tr-legend">${[['WIN','Vencedor'],['HIGH','Destaque'],['IN','Na competição'],['LOW','Desempenho baixo'],['BOTTOM','Entre os dois últimos'],['OUT','Eliminado']].map(([v,label])=>`<span><i class="fau-tr-dot fau-tr-${cssStatus(v)}"></i><b>${v}</b> ${label}</span>`).join('')}<span class="fau-tr-pool-legend"><b>*</b> Vaga no Elimination Pool pelo menor acumulado</span></div>`;
+                      <div class="fau-tr-legend">${[['WIN','Vencedor'],['HIGH','Destaque'],['IN','Na competição'],['LOW','Desempenho baixo'],['BOTTOM','Entre os dois últimos'],['OUT','Eliminado']].map(([v,label])=>`<span><i class="fau-tr-dot fau-tr-${cssStatus(v)}"></i><b>${v}</b> ${label}</span>`).join('')}<span class="fau-tr-pool-legend"><b>*</b> Menor acumulado elegível</span></div>`;
                 }
             } catch(err) {
                 console.warn('Public Track Record unavailable',err);
