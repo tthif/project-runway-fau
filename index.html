@@ -5836,7 +5836,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                     <div id="fauJuryHistoryBody" class="space-y-4 text-xs text-gray-300" aria-live="polite"></div>
                 </section>
                 <div id="juryMatrixContainer" class="hidden bg-fashion-900 border border-fashion-gold/40 p-4 rounded-lg space-y-3">
-                    <span class="text-xs uppercase tracking-wider text-fashion-gold font-cinzel font-bold block">Visão Geral das Suas Notas:</span>
+                    <h3 class="text-xs uppercase tracking-wider text-fashion-gold font-cinzel font-bold">Suas notas · Da maior para a menor</h3>
                     <div id="juryMatrixGrid" class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-3 text-xs"></div>
                 </div>
 
@@ -5965,11 +5965,36 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
     });
     historySelect.onchange=renderJuryHistory;
 
+    const renderJuryMatrix = () => {
+        const grid=$('#juryMatrixGrid');
+        if(!juryCanViewLooks()){grid.innerHTML='';return;}
+        if(!looks.length){
+            grid.innerHTML='<p class="text-xs text-gray-400 col-span-full">Nenhuma avaliação disponível para comparar.</p>';
+            return;
+        }
+        const rows=looks.map(look=>{
+            const draft=draftScores.has(look.id);
+            const values=draft ? draftScores.get(look.id) : evaluations[look.id]?.nota;
+            const total=fauValidCriteria(values)?Number(values.reduce((sum,value)=>sum+Number(value),0).toFixed(1)):null;
+            return {look,draft,total,name:juryLiveName(look)};
+        }).sort((a,b)=>(b.total??-1)-(a.total??-1)||
+            a.name.localeCompare(b.name,'pt-BR',{sensitivity:'base',numeric:true}));
+        grid.innerHTML=rows.map(({look,draft,total,name})=>`
+            <div class="bg-fashion-950 p-2 rounded border border-fashion-700 text-center space-y-1">
+                <img src="${esc(look.url)}" class="w-full aspect-[3/4] object-cover rounded" alt="Look de ${esc(name)}" loading="lazy" decoding="async">
+                <div class="font-cinzel font-bold text-white truncate text-[11px]">${esc(name)}</div>
+                ${beautyJury&&beautySecondOpen()?`<div class="text-[10px] text-fashion-gold">${Number(look.slot)===2?'02 · Another Point of View':'01 · My Vision'}</div>`:''}
+                <div class="text-fashion-gold font-mono font-bold text-xs">${total===null?'—':total.toFixed(1)+' / 50'}</div>
+                <div class="text-[10px] ${draft?'text-amber-300':total!==null?'text-green-300':'text-gray-400'}">${draft?'Não salvo':total!==null?'Salvo':'Pendente'}</div>
+            </div>
+        `).join('');
+    };
+
     const refreshJuryUI = () => {
+            if(!$('#juryMatrixContainer').classList.contains('hidden'))renderJuryMatrix();
             if (!juryCanViewLooks()) {
                 const cards=$('#juryCardsContainer');
                 if(cards)cards.innerHTML='<section class="rounded-xl border border-fashion-gold/30 bg-fashion-900 p-8 text-center space-y-3"><div class="text-3xl">🔒</div><h3 class="font-cinzel text-fashion-gold text-xl">THE JUDGES’ PANEL</h3><p class="text-sm text-gray-300">A bancada ainda não foi liberada pela produção.</p><p class="text-xs text-gray-400">Os looks e Creative Dossiers serão revelados somente na abertura das avaliações.</p></section>';
-                const matrix=$('#juryMatrixGrid');if(matrix)matrix.innerHTML='';
                 const progress=$('#fauJuryProgressText');if(progress)progress.textContent='Aguardando liberação';
                 const bar=$('#fauJuryProgressBar');if(bar)bar.style.width='0%';
                 for(const button of [$('#btnSubmitAllEvaluations'),$('#btnSubmitAllEvaluationsBottom')])if(button)button.disabled=true;
@@ -5983,22 +6008,9 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const allButton=$('#btnSubmitAllEvaluations');
             for(const button of [allButton,$('#btnSubmitAllEvaluationsBottom')])if(button)button.disabled=scoresClosed()||savingAll||!looks.length;
             if (!looks.length) {
-                $('#juryMatrixGrid').innerHTML='<p class="text-xs text-gray-400 col-span-full">Nenhuma avaliação disponível para comparar.</p>';
                 container.innerHTML = `<div class="bg-fashion-900 border border-fashion-700 p-8 rounded-lg text-center text-gray-500 text-xs">Aguardando as designers enviarem suas criações geradas por IA.</div>`;
                 return;
             }
-
-            $('#juryMatrixGrid').innerHTML = looks.map(l => {
-                const ev = evaluations[l.id] || {};
-                const values=draftScores.get(l.id)||ev.nota; const tot=values?.length===5 ? values.reduce((a,b)=>a+Number(b),0).toFixed(1) : '—';
-                return `
-                    <div class="bg-fashion-950 p-2 rounded border border-fashion-700 text-center space-y-1">
-                        <img src="${esc(l.url)}" class="w-full aspect-[3/4] object-cover rounded" alt="Look de ${esc(juryLiveName(l))}" loading="lazy" decoding="async">
-                        <div class="font-cinzel font-bold text-white truncate text-[11px]">${esc(juryLiveName(l))}</div>${beautyJury&&beautySecondOpen()?`<div class="text-[10px] text-fashion-gold">${Number(l.slot)===2?'02 · Another Point of View':'01 · My Vision'}</div>`:''}
-                        <div class="text-fashion-gold font-mono font-bold text-xs">${tot}${tot==='—'?'':' / 50'}</div><div class="text-[10px] ${draftScores.has(l.id)?'text-amber-300':ev.nota?'text-green-300':'text-gray-400'}">${draftScores.has(l.id)?'Não salvo':ev.nota?'Salvo':'Pendente'}</div>
-                    </div>
-                `;
-            }).join('');
 
             container.innerHTML = (beautyJury?`<nav class="col-span-full flex flex-wrap gap-2 border border-fashion-700 rounded p-3">${[1,2].filter(slot=>looks.some(l=>Number(l.slot||1)===slot)).map(slot=>`<button type="button" data-action="jury-jump" data-slot="${slot}" class="border border-fashion-gold/50 rounded p-2 text-xs text-fashion-gold">${beautySecondOpen()?(slot===1?'MY VISION':'ANOTHER POINT OF VIEW'):'AVALIAÇÕES'} · ${looks.filter(l=>Number(l.slot||1)===slot&&evaluations[l.id]?.nota).length}/${looks.filter(l=>Number(l.slot||1)===slot).length}</button>`).join('')}<button type="button" data-action="jury-pending" class="border border-fashion-700 rounded p-2 text-xs">PRÓXIMO PENDENTE</button></nav>`:'')+looks.map((look,index) => {
                 const secondVision=beautyJury&&Number(look.slot)===2;
@@ -6078,7 +6090,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             panel.classList.toggle('hidden',!opening);
             $('#btnOpenMatrix').setAttribute('aria-expanded',String(opening));
             $('#btnOpenMatrix').innerHTML=opening?'✕ Fechar comparação':'▦ Comparar Notas';
-            if(opening)panel.scrollIntoView({behavior:'smooth',block:'nearest'});
+            if(opening){renderJuryMatrix();panel.scrollIntoView({behavior:'smooth',block:'nearest'});}
         };
 
         $('#mainView').oninput = e => {
@@ -6091,8 +6103,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 const sum = sliders.reduce((acc, curr) => acc + Number(curr.value), 0);
                 $(`#tot-${lId}`).textContent = sum.toFixed(1);
                 draftScores.set(lId,sliders.map(s=>Number(s.value)));
-                const matrix=$('#juryMatrixGrid');
-                if(matrix){const items=matrix.children;const pos=looks.findIndex(l=>l.id===lId);if(pos>=0&&items[pos]){const total=items[pos].querySelector('.font-mono');if(total)total.textContent=sum.toFixed(1)+' / 50';const state=items[pos].lastElementChild;if(state){state.textContent='Não salvo';state.className='text-[10px] text-amber-300';}}}
+                if(!$('#juryMatrixContainer').classList.contains('hidden'))renderJuryMatrix();
             }
         };
 
