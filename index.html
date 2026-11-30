@@ -5291,7 +5291,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             if(/\bSAFE\b/.test(raw))return {label:'SAFE',kind:'safe'};
             return raw?{label:raw,kind:'safe'}:{label:'EM JULGAMENTO',kind:'pending'};
           };
-          const journeyMarkup=`<div class="fau-legacy-evolution"><button type="button" class="fau-legacy-evolution-toggle" aria-expanded="false" aria-controls="${journeyId}"><span><i class="fa-solid fa-images" aria-hidden="true"></i> VER EVOLUÇÃO <small>· ${looks.length} ${looks.length===1?'CRIAÇÃO':'CRIAÇÕES'}${pending?' · EM JULGAMENTO':''}</small></span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button><div id="${journeyId}" class="fau-evolution-detail" hidden><p class="fau-evolution-intro">Da primeira criação à mais recente. Uma trajetória contada em looks.</p><div class="fau-evolution-timeline">${looks.map((x,i)=>`<div class="fau-evolution-moment"><span class="fau-evolution-week">${esc(archiveWeekLabel(x.round).split(' — ')[0])} <span class="fau-evolution-verdict is-${evolutionVerdict(x).kind}">${evolutionVerdict(x).label}</span></span><article class="fau-evolution-look fau-archive-entry" tabindex="0" role="button" data-evolution-owner="${esc(p.uid||archiveNameKey(p.name))}" data-look-author="${esc(x.uid||'')}" data-title="${esc(x.title||'Criação do arquivo')}" data-description="${esc(x.description||'')}" data-designer="${esc(p.name)}" data-round="${esc(roundKey(x.round))}" aria-label="Ver criação ${esc(x.title||'')}"><img src="${esc(x.image)}" loading="lazy" decoding="async" alt="${esc(x.title||'Look publicado')}"><span><strong>${esc(x.title||'Criação do arquivo')}</strong><small>LOOK ${String(i+1).padStart(2,'0')} · VER CRIAÇÃO</small></span></article></div>`).join('')||'<p class="text-gray-400 text-xs">Nenhuma criação publicada ainda.</p>'}</div></div></div>`;
+          const journeyMarkup=`<div class="fau-legacy-evolution"><button type="button" class="fau-legacy-evolution-toggle" aria-expanded="false" aria-controls="${journeyId}"><span><i class="fa-solid fa-images" aria-hidden="true"></i> VER EVOLUÇÃO <small>· ${looks.length} ${looks.length===1?'CRIAÇÃO':'CRIAÇÕES'}${pending?' · EM JULGAMENTO':''}</small></span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button><div id="${journeyId}" class="fau-evolution-detail" hidden><p class="fau-evolution-intro">Da primeira criação à mais recente. Uma trajetória contada em looks.</p><div class="fau-evolution-timeline">${looks.map((x,i)=>`<div class="fau-evolution-moment"><span class="fau-evolution-week">${esc(fauWeekLabel(x.round,roundMetadata.get(roundKey(x.round))))} <span class="fau-evolution-verdict is-${evolutionVerdict(x).kind}">${esc(evolutionVerdict(x).label)}</span></span><article class="fau-evolution-look fau-archive-entry" tabindex="0" role="button" data-evolution-owner="${esc(p.uid||archiveNameKey(p.name))}" data-look-author="${esc(x.uid||'')}" data-title="${esc(x.title||'Criação do arquivo')}" data-description="${esc(x.description||'')}" data-designer="${esc(p.name)}" data-round="${esc(roundKey(x.round))}" aria-label="Ver criação ${esc(x.title||'')}"><img src="${esc(x.image)}" loading="lazy" decoding="async" alt="${esc(x.title||'Look publicado')}"><span><strong>${esc(x.title||'Criação do arquivo')}</strong><small>LOOK ${String(i+1).padStart(2,'0')} · VER CRIAÇÃO</small></span></article></div>`).join('')||'<p class="text-gray-400 text-xs">Nenhuma criação publicada ainda.</p>'}</div></div></div>`;
           return `<article class="fau-hall-profile${isOut?' is-out':''}${p.wins+p.icons?' has-title':''}" data-archive-person="${esc(p.uid)}">
             <div class="fau-hall-profile-head"><h4 class="font-cinzel text-white">${esc(p.name)}</h4>${isOut?'<span class="fau-hall-out">ELIMINADO</span>':''}</div>
             <div class="fau-hall-counts"><span>${winText}</span><span>${iconText}</span><span>${p.foras} ${p.foras===1?'Fora de Moda':'Fora de Moda'}</span>${isOut?'<span class="fau-hall-out">OUT · ELIMINADO</span>':''}</div>
@@ -5362,9 +5362,15 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
           });
           panels.forEach(panel=>panel.classList.toggle('hidden',panel.dataset.archivePanel!==chosen));
           if(chosen==='designers'&&!legacyLoaded){
-            body.querySelector('#fauArchiveLegacyContent').innerHTML=renderProfiles()||
-              (ranksUnavailable||galleryUnavailable||!titlesAccessible?'':'<p class="text-gray-400 text-sm">Aguardando os primeiros registros publicados.</p>');
-            legacyLoaded=true;
+            const content=body.querySelector('#fauArchiveLegacyContent');
+            try{
+              content.innerHTML=renderProfiles()||
+                (ranksUnavailable||galleryUnavailable||!titlesAccessible?'':'<p class="text-gray-400 text-sm">Aguardando os primeiros registros publicados.</p>');
+              legacyLoaded=true;
+            }catch(error){
+              console.error('Designer Legacy',error);
+              content.innerHTML=archiveNotice('Não foi possível mostrar as trajetórias. Abra a aba novamente para tentar de novo.');
+            }
           }
           if(chosen==='track'&&!trackLoaded){
             trackLoaded=true;
