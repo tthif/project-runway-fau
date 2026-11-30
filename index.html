@@ -5585,22 +5585,64 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             .map(d=>d.data().ate).filter(Boolean));
     };
     const fauPreviousCritiqueWinner = async (round,eligible) => {
-        const currentWeek=fauArchiveWeekNumber(round);
-        if(currentWeek===null||currentWeek<=1)return null;
-        const candidates=[];
-        for(const collection of ['ranking_historico_publico','ranking_historico']){
+        const weekOf=(key,data)=>{
+            const id=slug(String(key||''));
+            const theme=fauThemeIdForRound(key);
+            const confirmedTheme=['w01_first_garment','w02_new_form','theme_seven_deadly','theme_tarantino','theme_beauty_eye'].includes(theme);
+            if(/^(?:w(?:eek)?)?\d+$/.test(id)||confirmedTheme)return fauArchiveWeekNumber(theme||key);
+            return [data?.numeroRodada,data?.weekNumber,data?.week].map(Number)
+                .find(week=>Number.isInteger(week)&&week>0)??null;
+        };
+        const read=async ref=>{
             try{
-                const snap=await db.collection(collection).get();
-                snap.docs.forEach(doc=>{
-                    const data=doc.data(),week=fauArchiveWeekNumber(doc.id,data);
-                    if(week!==null&&week<currentWeek&&data.published!==false&&Array.isArray(data.rows)&&data.rows.length)
-                        candidates.push({week,rows:data.rows,public:collection==='ranking_historico_publico'});
-                });
-            }catch(error){console.warn('Critique Call: previous ranking unavailable',collection,error);}
+                return await ref.get();
+            }catch(error){console.warn('Critique Call: previous ranking unavailable',ref.path,error);return null;}
+        };
+        const published=data=>data?.published!==false&&Array.isArray(data?.rows)&&data.rows.length;
+        const findWin=data=>data?.rows?.find(row=>fauArchiveIsWinner(row.status));
+        const publicHistory=db.collection('ranking_historico_publico');
+        const privateHistory=db.collection('ranking_historico');
+        let winner;
+        if(Object.hasOwn(globalState,'previousRound')){
+            // A rodada imediatamente anterior é registrada ao iniciar um episódio.
+            const previous=String(globalState.previousRound||'');
+            if(!previous||previous===round)return null;
+            const publicRank=(await read(publicHistory.doc(previous)))?.data();
+            if(published(publicRank))winner=findWin(publicRank);
+            else {
+                const privateRank=(await read(privateHistory.doc(previous)))?.data();
+                if(privateRank?.published===true&&published(privateRank))winner=findWin(privateRank);
+            }
+        }else{
+            // Episódios antigos podem ter somente o identificador do tema.
+            const currentWeek=weekOf(round,globalState)??weekOf(globalState.themeId);
+            if(currentWeek===1)return null;
+            const latest=(await read(db.doc('ranking_publico/atual')))?.data();
+            const latestRound=String(latest?.rodada||'');
+            const latestWeek=weekOf(latestRound,latest);
+            if(published(latest)&&latestRound&&latestRound!==round&&
+                (currentWeek===null||latestWeek===null||latestWeek<currentWeek)){
+                winner=findWin(latest);
+            }else{
+                const [publicSnap,privateSnap]=await Promise.all([read(publicHistory),read(privateHistory)]);
+                const candidates=new Map();
+                const add=(doc,isPublic)=>{
+                    const data=doc.data();
+                    const key=String(data.rodada??doc.id);
+                    if(key===round||doc.id===round||!published(data)||(!isPublic&&data.published!==true))return;
+                    if(candidates.has(slug(key)))return;
+                    const week=weekOf(key,data)??weekOf(data.themeId)??weekOf(doc.id);
+                    candidates.set(slug(key),{data,week});
+                };
+                publicSnap?.docs.forEach(doc=>add(doc,true));
+                privateSnap?.docs.forEach(doc=>add(doc,false));
+                const history=[...candidates.values()];
+                // Sem referência da rodada anterior, só inferir a ordem quando houver Weeks conhecidas.
+                if(currentWeek===null&&history.some(entry=>entry.week===null))return null;
+                history.sort((a,b)=>(b.week||0)-(a.week||0));
+                winner=findWin(history.find(entry=>entry.week!==null&&(currentWeek===null||entry.week<currentWeek))?.data);
+            }
         }
-        candidates.sort((a,b)=>b.week-a.week||Number(b.public)-Number(a.public));
-        const latest=candidates[0]?.week;
-        const winner=candidates.filter(c=>c.week===latest).map(c=>c.rows.find(r=>fauArchiveIsWinner(r.status))).find(Boolean);
         if(!winner)return null;
         const normalize=name=>fauArchiveText(name);
         if(winner.uid){
@@ -5632,7 +5674,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         const selected=new Map();
         currentRows.forEach(r=>{
             const status=String(r.status||'');
-            if(/\b(WIN|TOP|HIGH)\b/i.test(status)||(bottomCount===0&&/\b(BOTTOM|LOW)\b/i.test(status))||r.ate===previousWinner){
+            if(/\b(WIN|TOP|HIGH)\b/i.test(status)||(bottomCount===0&&/\b(BOTTOM|LOW)\b/i.test(status))){
                 selected.set(r.ate,{ate:r.ate});
             }
         });
@@ -5640,6 +5682,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         // WIN occupies one of the configured TOP slots; no classification is exposed to jurors.
         if(topCount>0){currentRows.slice(0,topCount).forEach(r=>selected.set(r.ate,{ate:r.ate}));}
         if(bottomCount>0){currentRows.slice(-bottomCount).forEach(r=>selected.set(r.ate,{ate:r.ate}));}
+        if(previousWinner)selected.set(previousWinner,{ate:previousWinner});
         return [...selected.values()].filter(t=>eligible.has(t.ate)).sort((a,b)=>a.ate.localeCompare(b.ate,'pt-BR',{sensitivity:'base'}));
     };
     // Publicação em coleção separada: os leitores nunca consultam as críticas privadas.
@@ -8251,6 +8294,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 const round=String(globalState.rodada||'');
                 if(!round)throw new Error('Nenhuma rodada ativa.');
                 const official=await db.collection('ranking_historico').doc(round).get();
+                const eligible=await fauEligibleCritiqueNames();
                 let names=[];
                 if(official.exists && Array.isArray(official.data().rows)){
                     const rows=official.data().rows;
@@ -8259,7 +8303,6 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                     names=rows.filter((r,i)=>/\b(WIN|TOP|HIGH)\b/i.test(r.status||'')||(bottom===0&&/\b(BOTTOM|LOW)\b/i.test(r.status||''))||(top>0&&i<top)||(bottom>0&&i>=rows.length-bottom)).map(r=>r.ate);
                 }else{
                     // Apuração privada: não publica resultados nem revela posições aos jurados.
-                    const eligible=await fauEligibleCritiqueNames();
                     const standings=(await computeSeasonStandings()).filter(r=>eligible.has(r.ate)).sort((a,b)=>b.rd-a.rd);
                     if(!standings.length)throw new Error('Não há entregas válidas para convocar críticas.');
                     const n=standings.length;
@@ -8268,7 +8311,6 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                     const top=Math.min(Math.max(0,Number(globalState.critiqueTopCount||0))||desiredTop,Math.max(1,n-bottom));
                     names=standings.filter((r,i)=>i<top||i>=n-bottom).map(r=>r.ate);
                 }
-                const eligible=await fauEligibleCritiqueNames();
                 const previousWinner=await fauPreviousCritiqueWinner(round,eligible);
                 names=[...new Set([...names,previousWinner].filter(name=>eligible.has(name)))].sort((a,b)=>a.localeCompare(b,'pt-BR',{sensitivity:'base'}));
                 if(!names.length)throw new Error('Nenhum Designer elegível para críticas.');
@@ -8545,11 +8587,12 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
           if(!isAdmin)throw new Error('Acesso exclusivo do ADM.');
           const round=String(globalState.rodada||'');
           if(!round)throw new Error('Configure a rodada primeiro.');
-          const [rankSnap,lookSnap,critSnap,profileSnap]=await Promise.all([
+          const [rankSnap,lookSnap,critSnap,profileSnap,targets]=await Promise.all([
             db.collection('ranking_historico').doc(round).get(),
-            db.collection('looks').where('rodada','==',round).get(),
+            workroomRoundLooks(round).get(),
             db.collection('criticas_solicitadas').where('round','==',round).get(),
-            db.collection('perfis').get()
+            db.collection('perfis').get(),
+            globalState.criticasAbertas?fauCritiqueTargets():[]
           ]);
           const broadcastMutations=new Map();
           if(globalState.themeId==='w02_new_form'){
@@ -8579,7 +8622,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             rank=standings.map((x,i)=>({uid:x.uid,ate:x.ate,pos:i+1,status:isFinal?(['WINNER · VENCEDOR DA TEMPORADA','2º LUGAR','3º LUGAR'][i]||''):i===0?'WIN':i<top?'HIGH':i>=count-bottom?'BOTTOM':i>=count-bottom-low?'LOW':'SAFE'}));
             privateRank=true;
           }else{
-            rank=(globalState.critiqueCall?.round===round?(globalState.critiqueCall.names||[]):[]).map(ate=>({ate,status:'',uid:''})).sort((a,b)=>a.ate.localeCompare(b.ate,'pt-BR',{sensitivity:'base'}));
+            const uidByName=new Map(profileSnap.docs.filter(doc=>doc.data().role==='estilista').map(doc=>[doc.data().ate,doc.id]));
+            rank=targets.map(({ate})=>({ate,status:'',uid:uidByName.get(ate)||''}));
           }
           const hasRank=hasOfficialRank||privateRank;
           // Antes da abertura das críticas, a prévia pode usar os envios da rodada.
@@ -8614,7 +8658,6 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
           }
           // A Central de Críticas mostra apenas a convocação oficial da rodada,
           // incluindo o WIN anterior mesmo quando estiver SAFE nesta rodada.
-          const targets=globalState.criticasAbertas ? await fauCritiqueTargets() : [];
           const targetNames=new Set((globalState.criticasAbertas ? targets : rank).map(t=>String(t.ate||t.nome||'').trim().toLocaleLowerCase('pt-BR')));
           rank=rank.filter(r=>targetNames.has(String(r.ate||r.nome||'').trim().toLocaleLowerCase('pt-BR')));
           // Preserve as posições originais: não renumerar após filtrar.
@@ -9799,6 +9842,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const previousRound=String(globalState.rodada||'');
             const roundUpdate={
                 rodada: rid,
+                previousRound: previousRound||null,
                 themeId: $('#newThemeId').value || null,
                 prazo: pzTimestamp,
                 fase: $('#newRoundPhase').value,
