@@ -1417,7 +1417,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
 },
             "theme_mathematics": {
                 id: "theme_mathematics",
-                code: "WEEK — THE BEAUTY OF MATHEMATICS",
+                code: "WEEK 07",
                 fixedOrder: null,
                 title: "THE BEAUTY OF MATHEMATICS",
                 subtitle: "Um editorial avant-garde que transforma um princípio matemático em moda. O professor convidado integra a bancada como jurado regular, com os mesmos cinco critérios e o mesmo peso.",
@@ -1453,7 +1453,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             },
             "theme_art_seduction": {
                 id: "theme_art_seduction",
-                code: "WEEK 05 — THE ART OF SEDUCTION",
+                code: "WEEK — THE ART OF SEDUCTION",
                 fixedOrder: null,
                 title: "THE ART OF SEDUCTION",
                 subtitle: "Um editorial de moda sobre sedução, com um dos cinco códigos obrigatórios definido ao confirmar um envelope no Workroom.",
@@ -1472,7 +1472,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             },
             "theme_wedding_party": {
                 id: "theme_wedding_party",
-                code: "WEEK 06 — THE WEDDING PARTY",
+                code: "WEEK — THE WEDDING PARTY",
                 fixedOrder: null,
                 title: "THE WEDDING PARTY",
                 subtitle: "Dois padrinhos do mesmo casamento, duas imagens e três envelopes lacrados: COR, ELEMENTO e ESTAMPA (cinco opções em cada categoria). Os elementos podem ser distribuídos entre os looks.",
@@ -1490,7 +1490,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             },
             "theme_the_awards": {
                 id: "theme_the_awards",
-                code: "WEEK 07 — THE AWARDS: WRONG PLACE?",
+                code: "WEEK — THE AWARDS: WRONG PLACE?",
                 fixedOrder: null,
                 title: "THE AWARDS: AM I IN THE WRONG PLACE?",
                 subtitle: "Look de grande premiação internacional (Oscar, Grammy, Emmy, BAFTA) fundido ao compromisso inesperado revelado ao confirmar um envelope no Workroom.",
@@ -1538,7 +1538,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             },
             "theme_nature_brutal": {
                 id: "theme_nature_brutal",
-                code: "WEEK — NATURE IS NOT YOUR FRIEND",
+                code: "WEEK 08",
                 fixedOrder: null,
                 title: "NATURE IS NOT YOUR FRIEND",
                 subtitle: "🌿 BEAUTY IN THE WILD: A natureza floresce, devora, contamina e destrói. Escolha livremente uma criatura, elemento ou fenômeno natural que revele seu lado hostil, selvagem, estranho ou ameaçador e transforme essa força em alta moda autoral. Beauty can be brutal.",
@@ -1603,15 +1603,26 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         return state?.phase==='exhibition'&&runwayOpen===true;
     };
     // Ordem oficial dos episódios já exibidos. Os códigos dos demais temas são planejados.
-    const fauConfirmedWeekThemes=['w01_first_garment','w02_new_form','theme_seven_deadly','theme_tarantino','theme_beauty_eye','theme_pink_controversy'];
+    const fauConfirmedWeekThemes=[
+        'w01_first_garment','w02_new_form','theme_seven_deadly','theme_tarantino','theme_beauty_eye','theme_pink_controversy',
+        'theme_mathematics','theme_nature_brutal'
+    ];
     const fauThemeIdsByRound=new Map(Object.values(SEASON_THEMES).flatMap(theme=>[[slug(theme.id),theme.id],[slug(theme.title),theme.id]]));
     const fauThemeIdForRound=round=>{
         const key=slug(String(round||''));
-        const aliases={firstgarment:'w01_first_garment',newform:'w02_new_form',sevendeadly:'theme_seven_deadly',tarantino:'theme_tarantino'};
-        const week=key.match(/^(?:w(?:eek)?)?0*([1-6])$/)?.[1];
+        const aliases={
+            firstgarment:'w01_first_garment',newform:'w02_new_form',sevendeadly:'theme_seven_deadly',tarantino:'theme_tarantino',
+            mathematics:'theme_mathematics',beautyofmathematics:'theme_mathematics',nature:'theme_nature_brutal'
+        };
+        const week=key.match(/^(?:w(?:eek)?)?0*(\d+)$/)?.[1];
         if(/^(?:themes?)?seven(?:deadly|sins)/.test(key)||key.includes('sevendeadly'))return 'theme_seven_deadly';
         return fauThemeIdsByRound.get(key)||(Object.hasOwn(aliases,key)?aliases[key]:null)||
             fauConfirmedWeekThemes[Number(week)-1]||null;
+    };
+    const fauRoundThemeId=(round,metadata)=>{
+        const active=String(round)===String(globalState.rodada)?globalState.themeId:null;
+        return [metadata?.themeId,active].find(id=>Object.hasOwn(SEASON_THEMES,id))||
+            fauThemeIdForRound(metadata?.rodada)||fauThemeIdForRound(round);
     };
     // Rótulos editoriais: nunca usar o identificador técnico da rodada na interface.
     const fauRoundLabel = () => globalState?.rodada?fauRoundDisplayName():'AGUARDANDO A PRÓXIMA RODADA';
@@ -1621,7 +1632,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         if(!round)return 'SEASON ONE';
         if(round==='—')return '—';
         const current=String(round)===String(globalState.rodada)?globalState:null;
-        const themeId=metadata?.themeId||current?.themeId||fauThemeIdForRound(round);
+        const themeId=fauRoundThemeId(round,metadata);
         const title=SEASON_THEMES[themeId]?.title;
         const week=fauArchiveWeekNumber(round,metadata||current);
         return [week!==null?`WEEK ${String(week).padStart(2,'0')}`:null,title].filter(Boolean).join(' — ')||'Rodada sem título';
@@ -2962,7 +2973,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
           hubRoot.insertBefore(panel,action?.nextSibling||null);
           (async()=>{const [cast,history]=await Promise.allSettled([db.collection('perfis').where('role','==','estilista').get(),db.collection('ranking_historico_publico').get()]);if(!panel.isConnected)return;
           if(cast.status==='fulfilled'){const people=cast.value.docs.map(d=>({uid:d.id,...d.data()}));const active=people.filter(p=>!p.out&&!p.disabled).length;const out=people.filter(p=>p.out).length;const total=active+out;panel.querySelector('.fau-hub-progress').innerHTML=`<p class="fau-editorial-kicker">THE ROAD TO THE FINALE</p><div class="fau-hub-numbers"><div><strong>${total}</strong><span>Elenco registrado</span></div><div><strong>${active}</strong><span>Na disputa</span></div><div><strong>${out}</strong><span>Fora</span></div></div><div class="fau-hub-track"><i style="width:${total?100*out/total:0}%"></i></div>`;}
-          if(history.status!=='fulfilled')return;const rounds=history.value.docs.map(d=>({round:d.id,...d.data()})).filter(r=>Array.isArray(r.rows)&&r.rows.length&&(String(r.round)!==String(globalState.rodada)||flow.rankingVisible)).sort((a,b)=>fauArchiveSort(b.round,a.round));const latest=rounds[0];if(!latest)return;const titles=await db.collection('fau_titulos_publicos').doc(String(latest.round)).get().catch(()=>null);if(!panel.isConnected)return;const t=titles?.data();const icon=t?.published===true?latest.rows.find(r=>r.uid===t.icon):null;const win=latest.rows.find(r=>String(r.status).toUpperCase()==='WIN');const n=fauArchiveWeekNumber(latest.round);panel.querySelector('.fau-hub-recap').innerHTML=`${icon?`<div class="fau-hub-icon"><p class="fau-editorial-kicker">THE REIGNING ICON</p><h3>${esc(icon.ate)}</h3></div>`:''}<p class="fau-editorial-kicker">PREVIOUSLY ON FAU${n?' · WEEK '+String(n).padStart(2,'0'):''}</p>${win?`<p>Win · <strong>${esc(win.ate)}</strong></p>`:'<p>Classificação oficial disponível.</p>'}`;})().catch(console.warn);}
+          if(history.status!=='fulfilled')return;const rounds=history.value.docs.map(d=>({round:d.id,...d.data()})).filter(r=>Array.isArray(r.rows)&&r.rows.length&&(String(r.round)!==String(globalState.rodada)||flow.rankingVisible)).sort((a,b)=>fauArchiveSort(b.round,a.round,b,a));const latest=rounds[0];if(!latest)return;const titles=await db.collection('fau_titulos_publicos').doc(String(latest.round)).get().catch(()=>null);if(!panel.isConnected)return;const t=titles?.data();const icon=t?.published===true?latest.rows.find(r=>r.uid===t.icon):null;const win=latest.rows.find(r=>String(r.status).toUpperCase()==='WIN');const n=fauArchiveWeekNumber(latest.round,latest);panel.querySelector('.fau-hub-recap').innerHTML=`${icon?`<div class="fau-hub-icon"><p class="fau-editorial-kicker">THE REIGNING ICON</p><h3>${esc(icon.ate)}</h3></div>`:''}<p class="fau-editorial-kicker">PREVIOUSLY ON FAU${n?' · WEEK '+String(n).padStart(2,'0'):''}</p>${win?`<p>Win · <strong>${esc(win.ate)}</strong></p>`:'<p>Classificação oficial disponível.</p>'}`;})().catch(console.warn);}
         document.querySelectorAll('[data-hub-go]').forEach(b=>b.addEventListener('click',()=>navigate(b.dataset.hubGo)));
     };
 
@@ -3025,7 +3036,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             let latestPastWeek=0;
             for(const {id,data} of historicalRounds){
                 const round=String(data.rodada||id);
-                const themeId=data.themeId||fauThemeIdForRound(round)||fauThemeIdForRound(id);
+                const themeId=fauRoundThemeId(id,data);
                 const week=roundWeek(round,data)||roundWeek(id,data);
                 if(themeId)usedThemes.set(themeId,week??usedThemes.get(themeId)??null);
                 if(round!==currentRound&&id!==currentRound&&week)latestPastWeek=Math.max(latestPastWeek,week);
@@ -4656,12 +4667,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         const looks = [...looksMap.values()];
 
         const rodadasSet = new Set();
-        looks.forEach(l => { if (l.rodada) rodadasSet.add(l.rodada); });
-        const fauRoundNumber = value => {
-            const raw = String(value ?? '').trim();
-            const match = raw.match(/(?:week|w)\s*0*(\d+)/i) || raw.match(/^(\d+)$/);
-            return match ? Number(match[1]) : null;
-        };
+        looks.forEach(l=>{if(l.rodada)rodadasSet.add(String(l.rodada));});
         // Include officially published rounds even when an eliminated Designer has no
         // evaluation document; otherwise the last week's cell disappears.
         const publishedRows=archiveRanks??(await db.collection('ranking_historico_publico').get()).docs.map(doc=>({...doc.data(),round:doc.id}));
@@ -4671,17 +4677,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             publishedByRound.set(round,data);
             if(Array.isArray(data.rows)&&data.rows.length)rodadasSet.add(round);
         });
-        const rodadas = [...rodadasSet].sort((a,b) => {
-            const seasonOrder=value=>{
-                const raw=String(value||'').toLowerCase();
-                if(/first.?garment|firstgarment/.test(raw))return 1;
-                if(/new.?form|newform/.test(raw))return 2;
-                if(/once.?upon.?a.?runway|themesevendeadly|onceuponarunway/.test(raw))return 3;
-                if(/tarantino/.test(raw))return 4;
-                return fauRoundNumber(value)??Number.MAX_SAFE_INTEGER;
-            };
-            return seasonOrder(a)-seasonOrder(b)||String(a).localeCompare(String(b),'pt-BR',{numeric:true});
-        });
+        const rodadas=[...rodadasSet].sort((a,b)=>fauArchiveSort(a,b,publishedByRound.get(a),publishedByRound.get(b)));
 
         if (!rodadas.length) {
             $('#trackRecordTableContainer').innerHTML = '<p class="text-gray-500 py-8 text-center">Nenhuma rodada registrada com looks ainda.</p>';
@@ -4893,7 +4889,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
     const fauArchiveWeekNumber=(value,metadata)=>{
       const raw=String(value??'').trim();
       const state=raw&&raw===String(globalState.rodada)?globalState:null;
-      const known=fauConfirmedWeekThemes.indexOf(metadata?.themeId||state?.themeId||fauThemeIdForRound(raw))+1;
+      const known=fauConfirmedWeekThemes.indexOf(fauRoundThemeId(raw,metadata))+1;
       if(known)return known;
       const match=raw.match(/^(?:week|w)[_\s-]*0*(\d+)(?:\D|$)/i)||raw.match(/^0*(\d+)$/);
       return [metadata?.weekNumber,metadata?.numeroRodada,metadata?.week,state?.weekNumber,state?.numeroRodada,state?.week,match?.[1]]
@@ -4978,7 +4974,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         if(!body?.isConnected)return;
         const ranks=ranksResult.status==='fulfilled'?fauOfficialTrackRounds(ranksResult.value):[];
         for(const id of fauConfirmedWeekThemes){
-          const matches=ranks.filter(rank=>(rank.themeId||fauThemeIdForRound(rank.round))===id);
+          const matches=ranks.filter(rank=>fauRoundThemeId(rank.round,rank)===id);
           if(matches.length===1)canonicalRounds.set(id,String(matches[0].round));
         }
         // Consultas de coleção e de documentos individuais podem ter permissões distintas.
@@ -5345,7 +5341,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
           return a.name.localeCompare(b.name,'pt-BR',{sensitivity:'base'});
         }).map((p,profilesIndex)=>{
           const isOut=eliminatedIds.has(String(p.uid));
-          const orderedAchievements=[...p.achievements].sort((a,b)=>fauArchiveSort(b.round,a.round));
+          const orderedAchievements=[...p.achievements].sort((a,b)=>compareRounds(b.round,a.round));
           const accolades=orderedAchievements.length?orderedAchievements.map(a=>`<span class="fau-hall-award">${esc(weekLabel(a.round))} · ${esc(a.type)}</span>`).join(''):'<span class="fau-hall-empty">Nenhum título conquistado</span>';
           const winText=`${p.wins} ${p.wins===1?'Winner':'Winners'}`;
           const iconText=`${p.icons} ${p.icons===1?'Ícone da Moda':'Ícones da Moda'}`;
@@ -5952,12 +5948,14 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
     let juryHistoryRows=[];
     const juryHistoryThemes=new Map(),juryHistoryMetadata=new Map();
     let juryHistoryRounds=[];
-    const juryHistoryLabel=round=>{
+    const juryEpisode=round=>{
         const key=String(round);
-        return fauRoundDisplayName(key,{...juryHistoryMetadata.get(key),themeId:juryHistoryMetadata.get(key)?.themeId||juryHistoryThemes.get(key)});
+        const record=juryHistoryMetadata.get(key);
+        return {...record,themeId:record?.themeId||juryHistoryThemes.get(key)};
     };
+    const juryHistoryLabel=round=>fauRoundDisplayName(round,juryEpisode(round));
     // Ordem cronológica da temporada, independente dos IDs legados do Firebase.
-    const juryHistorySort=(a,b)=>fauArchiveSort(a,b,juryHistoryMetadata.get(a),juryHistoryMetadata.get(b));
+    const juryHistorySort=(a,b)=>fauArchiveSort(a,b,juryEpisode(a),juryEpisode(b));
     const renderJuryHistory=()=>{
         const selected=historySelect.value;
         const groups=new Map();
@@ -6000,20 +5998,21 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             juryHistoryRows=[...ownDocs.values()].filter(v=>v.rodada!=null&&Array.isArray(v.nota)&&v.nota.length===5);
             // Reunir rodadas publicadas, looks históricos e avaliações do próprio jurado.
             // Não depender somente de avaliações: uma rodada pode ter ocorrido sem notas deste jurado.
-            juryHistoryThemes=new Map();
+            juryHistoryThemes.clear();
+            juryHistoryMetadata.clear();
             const roundSet=new Set(juryHistoryRows.map(v=>String(v.rodada)));
             try{
-                const [lookSnap,rankSnap]=await Promise.all([
+                const [lookResult,rankResult]=await Promise.allSettled([
                     db.collection('looks').get(),
                     db.collection('ranking_historico_publico').get()
                 ]);
-                lookSnap.docs.forEach(d=>{
+                lookResult.value?.docs.forEach(d=>{
                     const v=d.data();
                     if(v.rodada==null)return;
                     const r=String(v.rodada);roundSet.add(r);
                     if(v.themeId&&SEASON_THEMES[v.themeId])juryHistoryThemes.set(r,String(v.themeId));
                 });
-                rankSnap.docs.forEach(d=>{
+                rankResult.value?.docs.forEach(d=>{
                     const v=d.data(),r=String(v.rodada??d.id);
                     roundSet.add(r);
                     juryHistoryMetadata.set(r,v);
@@ -9306,7 +9305,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
               porSemana:data.porSemana,
               criteriosVisuais:criteriaProfiles.get(uid)||null,
               rodada:globalState.rodada,
-              ultimaRodada:data.rounds.sort((a,b)=>Number(b)-Number(a))[0],
+              ultimaRodada:data.rounds.sort((a,b)=>fauArchiveSort(b,a,official.get(b),official.get(a)))[0],
               atualizadoEm:now()
             },{merge:true});
             if(++count%400===0){await batch.commit();batch=db.batch();}
@@ -9819,7 +9818,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         const themeSelect=$('#newThemeId');
         const themeSelectStatus=$('#fauThemeSelectStatus');
         const vaultList=$('#vaultList');
-        const historicalThemes=db.collection('ranking_historico_publico').get()
+        const historicalRounds=db.collection('ranking_historico_publico').get()
             .then(history=>{
                 const ranks=fauOfficialTrackRounds(history).reverse();
                 const picker=$('#fauArchiveSyncRound');
@@ -9830,14 +9829,15 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                     if(active)options.unshift(`<option value="${esc(active)}">${esc(fauRoundDisplayName(active))} · Atual</option>`);
                     if(options.length)picker.innerHTML=options.join('');
                 }
-                return ranks.map(record=>record.themeId||fauThemeIdForRound(record.rodada)||fauThemeIdForRound(record.round)).filter(Boolean);
+                return ranks;
             })
             .catch(err=>{console.warn('[director theme history]',err);return [];});
         const vaultRefresh = async () => {
             const publicVault=vaultPublic.get();
-            Promise.all([publicVault,historicalThemes]).then(([pub,history])=>{
+            Promise.all([publicVault,historicalRounds]).then(([pub,history])=>{
                 if(!themeSelect.isConnected)return;
-                const used=new Set([...usedRoundThemes,...history,...pub.docs.filter(doc=>doc.data().used===true).map(doc=>doc.id)]);
+                const archivedThemes=history.map(record=>fauRoundThemeId(record.round,record)).filter(Boolean);
+                const used=new Set([...usedRoundThemes,...archivedThemes,...pub.docs.filter(doc=>doc.data().used===true).map(doc=>doc.id)]);
                 const previous=themeSelect.value;
                 themeSelect.innerHTML=fauDirectorThemeOptions(globalState,used,previous,true);
                 if([...themeSelect.options].some(option=>option.value===previous))themeSelect.value=previous;
@@ -11172,7 +11172,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 ...votesSnap.docs.map(d=>({id:d.id,...d.data(),kind:'standard'})),
                 ...supremeSnap.docs.map(d=>({id:d.id,...d.data(),kind:'supreme',tipo:'supreme'}))
             ].sort((a,b)=>Number(b.t||0)-Number(a.t||0));
-            const rounds=[...new Set(entries.map(v=>String(v.rodada??'Sem rodada')))].sort((a,b)=>fauArchiveSort(b,a));
+            const episodes=new Map((await historicalRounds).map(round=>[round.round,round]));
+            const rounds=[...new Set(entries.map(v=>String(v.rodada??'Sem rodada')))].sort((a,b)=>fauArchiveSort(b,a,episodes.get(b),episodes.get(a)));
             const voterName=v=>v.voterName||atelierMap[v.voter||v.voterUid]||v.voter||v.voterUid||'Não identificado';
             const targetName=v=>atelierMap[v.alvo||v.targetUid]||v.alvo||v.targetUid||'Não identificado';
             const renderArchive=()=>{
@@ -11181,9 +11182,9 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 const query=($('#archiveSearch')?.value||'').trim().toLocaleLowerCase('pt-BR');
                 const filtered=entries.filter(v=>(round==='all'||String(v.rodada??'Sem rodada')===round)&&(type==='all'||v.tipo===type)&&(!query||`${voterName(v)} ${targetName(v)} ${v.rodada} ${typeLabels[v.tipo]||v.tipo}`.toLocaleLowerCase('pt-BR').includes(query)));
                 $('#archiveCount').textContent=`${filtered.length} voto(s) encontrado(s) · ${entries.length} no arquivo`;
-                $('#archiveRows').innerHTML=filtered.map(v=>`<div class="rounded-xl border border-fashion-700 bg-fashion-900 p-3 space-y-1"><div class="flex flex-wrap items-center justify-between gap-2"><strong class="text-fashion-gold">${esc(typeLabels[v.tipo]||v.tipo||'Votação')}</strong><span class="text-gray-400">${esc(fauRoundDisplayName(v.rodada??'—',v))}</span></div><div class="text-white"><strong>${esc(voterName(v))}</strong> <span class="text-gray-400">votou em</span> <strong>${esc(targetName(v))}</strong>${v.kind==='supreme'?` <span class="text-fashion-gold">· ${v.slot===1?'OLD SUPREME':v.slot===2?'NEXT SUPREME':'Escolha '+esc(String(v.slot||'—'))}</span>`:''}</div><div class="text-[10px] text-gray-500">${v.t?esc(new Date(Number(v.t)).toLocaleString('pt-BR')):'Data não registrada'} · ID: ${esc(v.id)}</div></div>`).join('')||'<div class="text-gray-400 py-6 text-center">Nenhum voto corresponde aos filtros.</div>';
+                $('#archiveRows').innerHTML=filtered.map(v=>`<div class="rounded-xl border border-fashion-700 bg-fashion-900 p-3 space-y-1"><div class="flex flex-wrap items-center justify-between gap-2"><strong class="text-fashion-gold">${esc(typeLabels[v.tipo]||v.tipo||'Votação')}</strong><span class="text-gray-400">${esc(fauRoundDisplayName(v.rodada??'—',episodes.get(String(v.rodada))||v))}</span></div><div class="text-white"><strong>${esc(voterName(v))}</strong> <span class="text-gray-400">votou em</span> <strong>${esc(targetName(v))}</strong>${v.kind==='supreme'?` <span class="text-fashion-gold">· ${v.slot===1?'OLD SUPREME':v.slot===2?'NEXT SUPREME':'Escolha '+esc(String(v.slot||'—'))}</span>`:''}</div><div class="text-[10px] text-gray-500">${v.t?esc(new Date(Number(v.t)).toLocaleString('pt-BR')):'Data não registrada'} · ID: ${esc(v.id)}</div></div>`).join('')||'<div class="text-gray-400 py-6 text-center">Nenhum voto corresponde aos filtros.</div>';
             };
-            $('#adminOutput').innerHTML=`<section class="space-y-4"><div class="flex items-start justify-between gap-3"><div><h3 class="font-cinzel text-fashion-gold text-lg">🗃️ THE VOTING ARCHIVES</h3><p class="text-gray-400 mt-1">Histórico confidencial de todas as rodadas. Apenas a produção pode consultar votos individuais.</p></div><span class="text-[10px] border border-fashion-gold/40 rounded px-2 py-1 text-fashion-gold">ADM ONLY</span></div><div class="grid grid-cols-1 md:grid-cols-3 gap-2"><label class="text-gray-400">Rodada<select id="archiveRound" class="block w-full mt-1 bg-fashion-950 border border-fashion-700 rounded p-2 text-white"><option value="all">Todas as rodadas</option>${rounds.map(r=>`<option value="${esc(r)}">${esc(fauRoundDisplayName(r))}</option>`).join('')}</select></label><label class="text-gray-400">Categoria<select id="archiveType" class="block w-full mt-1 bg-fashion-950 border border-fashion-700 rounded p-2 text-white"><option value="all">Todas as votações</option>${Object.entries(typeLabels).map(([k,v])=>`<option value="${k}">${esc(v)}</option>`).join('')}</select></label><label class="text-gray-400">Buscar Designer / voto<input id="archiveSearch" type="search" placeholder="Pesquisar..." class="block w-full mt-1 bg-fashion-950 border border-fashion-700 rounded p-2 text-white"></label></div><p id="archiveCount" class="text-fashion-gold"></p><div id="archiveRows" class="space-y-2 max-h-[32rem] overflow-y-auto pr-1"></div></section>`;
+            $('#adminOutput').innerHTML=`<section class="space-y-4"><div class="flex items-start justify-between gap-3"><div><h3 class="font-cinzel text-fashion-gold text-lg">🗃️ THE VOTING ARCHIVES</h3><p class="text-gray-400 mt-1">Histórico confidencial de todas as rodadas. Apenas a produção pode consultar votos individuais.</p></div><span class="text-[10px] border border-fashion-gold/40 rounded px-2 py-1 text-fashion-gold">ADM ONLY</span></div><div class="grid grid-cols-1 md:grid-cols-3 gap-2"><label class="text-gray-400">Rodada<select id="archiveRound" class="block w-full mt-1 bg-fashion-950 border border-fashion-700 rounded p-2 text-white"><option value="all">Todas as rodadas</option>${rounds.map(r=>`<option value="${esc(r)}">${esc(fauRoundDisplayName(r,episodes.get(r)))}</option>`).join('')}</select></label><label class="text-gray-400">Categoria<select id="archiveType" class="block w-full mt-1 bg-fashion-950 border border-fashion-700 rounded p-2 text-white"><option value="all">Todas as votações</option>${Object.entries(typeLabels).map(([k,v])=>`<option value="${k}">${esc(v)}</option>`).join('')}</select></label><label class="text-gray-400">Buscar Designer / voto<input id="archiveSearch" type="search" placeholder="Pesquisar..." class="block w-full mt-1 bg-fashion-950 border border-fashion-700 rounded p-2 text-white"></label></div><p id="archiveCount" class="text-fashion-gold"></p><div id="archiveRows" class="space-y-2 max-h-[32rem] overflow-y-auto pr-1"></div></section>`;
             ['archiveRound','archiveType'].forEach(id=>$(`#${id}`).addEventListener('change',renderArchive));
             $('#archiveSearch').addEventListener('input',renderArchive);
             renderArchive();
@@ -11196,7 +11197,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             ]);
             const jury = jurySnap.docs.map(d => ({id:d.id,...d.data()}));
             const votes = voteSnap.docs.map(d => ({id:d.id,...d.data()}));
-            const rounds = [...new Set(jury.map(a=>String(a.rodada??'—')))].sort((a,b)=>fauArchiveSort(b,a));
+            const episodes=new Map((await historicalRounds).map(round=>[round.round,round]));
+            const rounds = [...new Set(jury.map(a=>String(a.rodada??'—')))].sort((a,b)=>fauArchiveSort(b,a,episodes.get(b),episodes.get(a)));
             const jurors = [...new Set(jury.map(a=>a.juradoNome||a.jurado||'Jurado'))].sort();
             const who = a => a.alvoAte||profiles[a.alvo]||a.alvo||'Designer não identificada';
             const judge = a => a.juradoNome||a.jurado||'Jurado não identificado';
@@ -11210,7 +11212,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 const search=$('#juryArchiveSearch').value.toLocaleLowerCase('pt-BR').trim();
                 const rows=jury.filter(a=>(round==='all'||String(a.rodada)===round)&&(juror==='all'||judge(a)===juror)&&(!search||`${who(a)} ${judge(a)} ${a.rodada}`.toLocaleLowerCase('pt-BR').includes(search)));
                 $('#juryArchiveCount').textContent=`${rows.length} avaliação(ões) · ${jury.length} no arquivo completo`;
-                $('#juryArchiveRows').innerHTML=rows.sort((a,b)=>fauArchiveSort(b.rodada,a.rodada,b,a)).map(a=>`<div class="bg-fashion-900 border border-fashion-700 rounded-xl p-3 space-y-2"><div class="flex flex-wrap justify-between gap-2"><div><strong class="text-fashion-gold">${esc(who(a))}</strong><p class="text-gray-400">${esc(fauRoundDisplayName(a.rodada??'—',a))} · ${esc(judge(a))}</p></div><strong class="text-white text-lg">${valid(a)?fmt(a.nota.reduce((sum,n)=>sum+Number(n),0)):'—'} / 50</strong></div><div class="grid grid-cols-1 sm:grid-cols-2 gap-1">${CRITERIOS.map((c,i)=>`<div class="text-gray-300 flex justify-between gap-2"><span>${esc(c)}</span><strong class="text-fashion-gold">${Number.isFinite(score(a,i))?fmt(score(a,i)):'—'}</strong></div>`).join('')}</div><p class="text-[10px] text-gray-500">${a.t?new Date(Number(a.t)).toLocaleString('pt-BR'):'Data não registrada'} · ID ${esc(a.id)}</p></div>`).join('')||'<p class="text-gray-400 text-center py-8">Nenhuma avaliação encontrada.</p>';
+                $('#juryArchiveRows').innerHTML=rows.sort((a,b)=>fauArchiveSort(b.rodada,a.rodada,episodes.get(String(b.rodada))||b,episodes.get(String(a.rodada))||a)).map(a=>`<div class="bg-fashion-900 border border-fashion-700 rounded-xl p-3 space-y-2"><div class="flex flex-wrap justify-between gap-2"><div><strong class="text-fashion-gold">${esc(who(a))}</strong><p class="text-gray-400">${esc(fauRoundDisplayName(a.rodada??'—',episodes.get(String(a.rodada))||a))} · ${esc(judge(a))}</p></div><strong class="text-white text-lg">${valid(a)?fmt(a.nota.reduce((sum,n)=>sum+Number(n),0)):'—'} / 50</strong></div><div class="grid grid-cols-1 sm:grid-cols-2 gap-1">${CRITERIOS.map((c,i)=>`<div class="text-gray-300 flex justify-between gap-2"><span>${esc(c)}</span><strong class="text-fashion-gold">${Number.isFinite(score(a,i))?fmt(score(a,i)):'—'}</strong></div>`).join('')}</div><p class="text-[10px] text-gray-500">${a.t?new Date(Number(a.t)).toLocaleString('pt-BR'):'Data não registrada'} · ID ${esc(a.id)}</p></div>`).join('')||'<p class="text-gray-400 text-center py-8">Nenhuma avaliação encontrada.</p>';
                 // Curiosidades são calculadas sobre o arquivo completo, não sobre os filtros.
                 const complete=jury.filter(valid);
                 const perMaison=group(complete,who);
@@ -11223,7 +11225,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 const bestLook=Object.entries(perRoundMaison).map(([key,arr])=>({key,avg:mean(arr.map(a=>a.nota.reduce((sum,n)=>sum+Number(n),0)))})).sort((a,b)=>b.avg-a.avg)[0];
                 $('#seasonSecrets').innerHTML=`<div class="grid grid-cols-2 md:grid-cols-4 gap-2">${[['Avaliações',jury.length],['Rodadas avaliadas',rounds.length],['Jurados',jurors.length],['Designers avaliadas',Object.keys(perMaison).length]].map(([k,v])=>`<div class="bg-fashion-900 border border-fashion-700 rounded-xl p-3"><p class="text-[10px] text-gray-400 uppercase">${k}</p><p class="text-fashion-gold text-2xl font-cinzel">${v}</p></div>`).join('')}</div><div class="grid md:grid-cols-2 gap-3"><div class="bg-fashion-900 border border-fashion-700 rounded-xl p-3"><h4 class="font-cinzel text-fashion-gold mb-2">🏆 Maior média geral</h4>${averages.slice(0,5).map((a,i)=>`<p class="flex justify-between gap-2 py-1 border-b border-fashion-800"><span>${i+1}. ${esc(a.name)} <small class="text-gray-500">(${a.count} notas)</small></span><b>${fmt(a.avg)}/50</b></p>`).join('')||'<p class="text-gray-400">Aguardando notas.</p>'}<p class="text-[10px] text-gray-500 mt-2">Média de avaliações individuais, não pontuação acumulada.</p></div><div class="bg-fashion-900 border border-fashion-700 rounded-xl p-3"><h4 class="font-cinzel text-fashion-gold mb-2">✨ Look mais bem avaliado</h4>${bestLook?`<p class="text-white">${esc(bestLook.key.split('::').slice(1).join('::'))}</p><p class="text-gray-400">${esc(fauWeekLabel(bestLook.key.split('::')[0]))} · média ${fmt(bestLook.avg)}/50</p>`:'<p class="text-gray-400">Aguardando avaliações.</p>'}<p class="text-[10px] text-gray-500 mt-2">Média das notas dos jurados por Designer e rodada.</p></div></div><h4 class="font-cinzel text-fashion-gold">🎨 Os destaques de cada critério</h4><div class="grid md:grid-cols-2 gap-3">${categories.map(c=>`<div class="bg-fashion-900 border border-fashion-700 rounded-xl p-3"><h5 class="text-white font-semibold mb-2">${esc(c.name)}</h5>${c.ranking.slice(0,5).map((a,i)=>`<p class="flex justify-between gap-2 py-1"><span>${i+1}. ${esc(a.maison)}</span><b class="text-fashion-gold">${fmt(a.avg)}/10</b></p>`).join('')||'<p class="text-gray-500">Sem notas.</p>'}</div>`).join('')}</div><div class="grid md:grid-cols-2 gap-3">${[['👑 Mais votos para Ícone',topVotes(wins)],['💔 Mais votos para Fora de Moda',topVotes(out)]].map(([title,arr])=>`<div class="bg-fashion-900 border border-fashion-700 rounded-xl p-3"><h4 class="text-fashion-gold font-cinzel mb-2">${title}</h4>${arr.map(([name,v],i)=>`<p class="flex justify-between py-1"><span>${i+1}. ${esc(name)}</span><b>${v.length} voto(s)</b></p>`).join('')||'<p class="text-gray-500">Nenhum voto registrado.</p>'}</div>`).join('')}</div><p class="text-xs text-gray-400">🔒 Dados internos para preparar curiosidades da final. Nenhuma estatística é publicada automaticamente. Ranking por média exige cautela: Designers com menos avaliações podem aparecer à frente. Empates permanecem empates; os títulos oficiais seguem as regras da competição.</p>`;
             };
-            $('#adminOutput').innerHTML=`<section class="space-y-4"><div class="flex flex-wrap justify-between gap-2"><div><h3 class="font-cinzel text-fashion-gold text-xl">⚖️ THE JUDGES’ ARCHIVES</h3><p class="text-gray-400">Todas as notas, todas as rodadas. Segredos da temporada, só para a produção.</p></div><span class="text-fashion-gold border border-fashion-gold/50 rounded p-2 text-xs">🔒 ADM ONLY · NÃO PUBLICADO</span></div><div class="grid md:grid-cols-3 gap-2"><label class="text-gray-400">Rodada<select id="juryArchiveRound" class="block w-full bg-fashion-950 border border-fashion-700 rounded p-2"><option value="all">Todas</option>${rounds.map(r=>`<option value="${esc(r)}">${esc(fauRoundDisplayName(r))}</option>`).join('')}</select></label><label class="text-gray-400">Jurado<select id="juryArchiveJuror" class="block w-full bg-fashion-950 border border-fashion-700 rounded p-2"><option value="all">Todos</option>${jurors.map(j=>`<option value="${esc(j)}">${esc(j)}</option>`).join('')}</select></label><label class="text-gray-400">Buscar<input id="juryArchiveSearch" placeholder="Designer ou jurado" class="block w-full bg-fashion-950 border border-fashion-700 rounded p-2"/></label></div><p id="juryArchiveCount" class="text-fashion-gold"></p><div id="juryArchiveRows" class="max-h-[30rem] overflow-y-auto space-y-2"></div><div class="border-t border-fashion-gold/30 pt-5 space-y-3"><h3 class="font-cinzel text-fashion-gold text-xl">🎬 SEASON SECRETS · The Final Reveal</h3><p class="text-gray-400">Curiosidades calculadas ao vivo, prontas para você selecionar o que revelar no encerramento.</p><div id="seasonSecrets" class="space-y-3"></div></div></section>`;
+            $('#adminOutput').innerHTML=`<section class="space-y-4"><div class="flex flex-wrap justify-between gap-2"><div><h3 class="font-cinzel text-fashion-gold text-xl">⚖️ THE JUDGES’ ARCHIVES</h3><p class="text-gray-400">Todas as notas, todas as rodadas. Segredos da temporada, só para a produção.</p></div><span class="text-fashion-gold border border-fashion-gold/50 rounded p-2 text-xs">🔒 ADM ONLY · NÃO PUBLICADO</span></div><div class="grid md:grid-cols-3 gap-2"><label class="text-gray-400">Rodada<select id="juryArchiveRound" class="block w-full bg-fashion-950 border border-fashion-700 rounded p-2"><option value="all">Todas</option>${rounds.map(r=>`<option value="${esc(r)}">${esc(fauRoundDisplayName(r,episodes.get(r)))}</option>`).join('')}</select></label><label class="text-gray-400">Jurado<select id="juryArchiveJuror" class="block w-full bg-fashion-950 border border-fashion-700 rounded p-2"><option value="all">Todos</option>${jurors.map(j=>`<option value="${esc(j)}">${esc(j)}</option>`).join('')}</select></label><label class="text-gray-400">Buscar<input id="juryArchiveSearch" placeholder="Designer ou jurado" class="block w-full bg-fashion-950 border border-fashion-700 rounded p-2"/></label></div><p id="juryArchiveCount" class="text-fashion-gold"></p><div id="juryArchiveRows" class="max-h-[30rem] overflow-y-auto space-y-2"></div><div class="border-t border-fashion-gold/30 pt-5 space-y-3"><h3 class="font-cinzel text-fashion-gold text-xl">🎬 SEASON SECRETS · The Final Reveal</h3><p class="text-gray-400">Curiosidades calculadas ao vivo, prontas para você selecionar o que revelar no encerramento.</p><div id="seasonSecrets" class="space-y-3"></div></div></section>`;
             ['juryArchiveRound','juryArchiveJuror'].forEach(id=>$(`#${id}`).addEventListener('change',render));
             $('#juryArchiveSearch').addEventListener('input',render);
             render();
@@ -11335,7 +11337,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 const dialog=document.createElement('div');
                 dialog.className='fixed inset-0 z-[9999] bg-black/90 flex items-center justify-center p-3 overflow-y-auto';
                 dialog.innerHTML=`<section role="dialog" aria-modal="true" aria-label="Enviar look pelo Designer" class="w-full max-w-lg rounded-xl border border-fashion-gold bg-fashion-900 p-5 space-y-4 text-white my-auto">
-                    <div class="flex justify-between gap-3 items-start"><div><p class="text-[10px] tracking-widest text-fashion-gold">WORKROOM · PRODUÇÃO</p><h3 class="font-cinzel text-2xl">Enviar look pelo Designer</h3><p class="text-sm text-gray-300 mt-1">${esc(name)} · Rodada ${esc(String(round))}</p></div><button type="button" data-close aria-label="Fechar" class="border border-fashion-700 rounded px-3 py-2">✕</button></div>
+                    <div class="flex justify-between gap-3 items-start"><div><p class="text-[10px] tracking-widest text-fashion-gold">WORKROOM · PRODUÇÃO</p><h3 class="font-cinzel text-2xl">Enviar look pelo Designer</h3><p class="text-sm text-gray-300 mt-1">${esc(name)} · ${esc(fauRoundDisplayName(round))}</p></div><button type="button" data-close aria-label="Fechar" class="border border-fashion-700 rounded px-3 py-2">✕</button></div>
                     <label class="block text-sm">Entrega<select data-slot class="block w-full mt-1 bg-fashion-950 border border-fashion-700 rounded p-3 text-white">${Array.from({length:Math.max(1,limit)},(_,i)=>`<option value="${i}">Look ${i+1}${existing.some(l=>(Number(l.slot)||1)===i+1)?' · Editar existente':' · Novo envio'}</option>`).join('')}</select></label>
                     <label class="block text-sm">Foto (JPG, PNG ou WebP · até 5 MB)<input data-photo type="file" accept="image/jpeg,image/png,image/webp" class="block w-full mt-1 text-sm"></label>
                     <img data-preview alt="Prévia do look existente" class="hidden max-h-36 rounded object-contain" />
