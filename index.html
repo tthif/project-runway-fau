@@ -2798,7 +2798,10 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
       main.innerHTML='<section id="judgesVault" class="space-y-5"><div class="fau-entrance-stage rounded-2xl border border-fashion-gold/40 p-6"><p class="text-xs tracking-widest text-fashion-gold">CONFIDENTIAL · ADM ONLY</p><h2 class="font-cinzel text-3xl mt-2">The Judges’ Vault</h2><p class="text-gray-300 mt-2">Por trás de cada veredito. Todas as notas, toda a temporada.</p></div><div id="jvBody">Carregando arquivo confidencial…</div></section>';
       const root=$('#judgesVault'), body=$('#jvBody');
       try {
-        const [as,ls,ps,hs]=await Promise.all(['avaliacoes','looks','perfis','ranking_historico_publico'].map(c=>db.collection(c).get()));
+        const [as,ls,ps,hs,penaltySnap]=await Promise.all([
+          ...['avaliacoes','looks','perfis','ranking_historico_publico'].map(c=>db.collection(c).get()),
+          db.collection('penalidades_rodada').get().catch(error=>{console.warn('Judges’ Vault: penalidades indisponíveis',error);return null;})
+        ]);
         if(!allowed()||!root.isConnected)return;
         const docs=s=>s.docs.map(d=>({...d.data(),id:d.id}));
         const profiles=new Map(docs(ps).map(p=>[p.id,p])), looks=new Map(docs(ls).map(l=>[l.id,l]));
@@ -2822,10 +2825,99 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         }
         const all=[...groups.values()], rounds=[...new Set(all.map(g=>g.r))].sort((a,b)=>fauArchiveSort(a,b,episodes.get(a),episodes.get(b)));
         const mean=x=>x.length?x.reduce((a,b)=>a+b,0)/x.length:null, fmt=x=>x==null?'—':x.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+        const bucket=(arr,key)=>{const m=new Map();arr.forEach(x=>{const k=key(x);if(!m.has(k))m.set(k,[]);m.get(k).push(x)});return m};
+        const penalties=new Map((penaltySnap?.docs||[]).map(doc=>{
+          const p=doc.data();
+          return [JSON.stringify([String(p.rodada),String(p.uid)]),Math.max(0,Math.min(100,Number(p.percentual)||0))/100];
+        }));
+        const total=a=>fauEvaluationTotal(a);
+        const signed=value=>value>0?'+'+fmt(value):fmt(value);
         const options=(items)=>items.map(([v,n])=>`<option value="${esc(v)}">${esc(n)}</option>`).join('');
         const select=(id,label,items)=>`<label class="text-xs text-gray-300">${label}<select id="${id}" class="block w-full mt-1 p-2 border border-fashion-700">${options(items)}</select></label>`;
         const panel=(title,content)=>`<section class="rounded-xl border border-fashion-700 bg-fashion-900 p-4 space-y-3"><h3 class="font-cinzel text-fashion-gold text-lg">${title}</h3>${content}</section>`;
         body.innerHTML=`<div class="grid grid-cols-2 md:grid-cols-3 gap-3">${select('jvRound','Semana',[['all','Temporada completa'],...rounds.map(r=>[r,fauRoundDisplayName(r,episodes.get(r))])])}${select('jvJudge','Jurado',[['all','Média dos jurados'],...judges])}${select('jvDesigner','Designer',[['all','Todos'],...[...designers].sort((a,b)=>String(a[1]).localeCompare(String(b[1]),'pt-BR',{sensitivity:'base'}))])}${select('jvStatus','Classificação',[['all','Todas'],...([...new Set(all.map(g=>g.status))].map(s=>[s,s]))])}${select('jvCriterion','Critério',[['total','Total / 50'],...CRITERIOS.map((c,i)=>[i,c])])}${select('jvMode','Ranking',[['look','Por criação'],['mean','Designer · média por semana'],['sum','Designer · acumulado'],['week','Por semana'],['judge','Por jurado']])}</div><div class="flex justify-end"><button id="jvRefresh" class="text-fashion-gold text-xs border border-fashion-700 rounded px-4">Atualizar dados</button></div><div id="jvResults" class="space-y-4"></div>`;
+        const episodeLabel=r=>fauRoundDisplayName(r,episodes.get(r));
+        const simulation=document.createElement('div');
+        simulation.innerHTML=panel('Ranking sem um jurado',
+          `<div class="grid gap-3 sm:grid-cols-2">${select('jvSimRound','Semana da simulação',[['','Selecione uma semana'],...[...rounds].reverse().map(r=>[r,episodeLabel(r)])])}${select('jvSimJudge','Jurado a retirar',[['','Selecione um jurado']])}</div>
+           <p class="text-xs text-gray-400">Simulação privada com as avaliações disponíveis. Empates compartilham a posição. O resultado oficial continua registrado.</p>
+           <p id="jvSimSummary" class="text-sm text-fashion-gold" role="status"></p><div id="jvSimResults" class="space-y-3"></div>`);
+        body.prepend(simulation);
+        const simulationRound=simulation.querySelector('#jvSimRound');
+        const excludedJudge=simulation.querySelector('#jvSimJudge');
+        const comparisonSummary=simulation.querySelector('#jvSimSummary');
+        const comparisonResult=simulation.querySelector('#jvSimResults');
+        simulationRound.value=rounds.find(r=>fauArchiveWeekNumber(r,episodes.get(r))===7)||rounds.at(-1)||'';
+        let weekLooks=[];
+        const renderComparison=()=>{
+          if(!allowed()||!root.isConnected)return;
+          const round=simulationRound.value, judge=excludedJudge.value;
+          comparisonResult.innerHTML='';
+          if(!judge){comparisonSummary.textContent='Escolha o jurado que você quer retirar da bancada.';return;}
+          const averages=weekLooks.map(g=>({
+            g,
+            full:mean([...g.notes.values()].map(total)),
+            without:mean([...g.notes].filter(([id])=>id!==judge).map(([,a])=>total(a)))
+          }));
+          const useMean=globalState.modos?.[round]==='media'&&!['theme_beauty_eye','w_finale'].includes(fauRoundThemeId(round,episodes.get(round)));
+          const designerScores=[], missing=[];
+          for(const [uid,looksOfDesigner] of bucket(averages,x=>x.g.d)){
+            const name=designers.get(uid);
+            if(looksOfDesigner.some(look=>look.without===null)){missing.push(name);continue;}
+            const roundScore=key=>{
+              const values=looksOfDesigner.map(look=>look[key]);
+              const raw=useMean?mean(values):values.reduce((a,b)=>a+b,0);
+              return Number((raw*(1-(penalties.get(JSON.stringify([round,String(uid)]))||0))).toFixed(2));
+            };
+            designerScores.push({name,full:roundScore('full'),without:roundScore('without')});
+          }
+          const rankFor=key=>{
+            const sorted=[...designerScores].sort((a,b)=>b[key]-a[key]||a.name.localeCompare(b.name,'pt-BR'));
+            sorted.forEach((row,index)=>{row[key+'Rank']=index&&row[key]===sorted[index-1][key]?sorted[index-1][key+'Rank']:index+1;});
+            return sorted;
+          };
+          const before=rankFor('full'),after=rankFor('without');
+          const leaderNames=(list,key)=>list.filter(x=>x[key+'Rank']===1).map(x=>x.name).join(' e ');
+          const paired=averages.filter(x=>x.without!==null&&x.g.notes.has(judge));
+          comparisonSummary.textContent=after.length?`${after.length} Designers comparáveis · ${paired.length} criações com notas do jurado e da bancada restante.`:'Nenhum Designer tem notas suficientes para a comparação.';
+          const leader=after.length?`<p class="text-sm">Liderança com a bancada completa <strong>${esc(leaderNames(before,'full'))}</strong><br>Liderança sem ${esc(judges.get(judge))} <strong>${esc(leaderNames(after,'without'))}</strong></p>`:'';
+          const cards=after.map(row=>{
+            const movement=row.fullRank-row.withoutRank;
+            const position=movement>0?`Subiu ${movement}`:movement<0?`Caiu ${-movement}`:'Mesma posição';
+            return `<article class="border border-fashion-700 rounded-lg p-3 bg-fashion-950" data-jv-comparison>
+              <div class="flex flex-wrap justify-between gap-2"><strong>${esc(row.name)}</strong><span class="text-xs text-fashion-gold">${position}</span></div>
+              <div class="grid grid-cols-2 gap-2 mt-2 text-sm"><span>Com jurado<br><b>${row.fullRank}º · ${fmt(row.full)}</b></span><span>Sem jurado<br><b>${row.withoutRank}º · ${fmt(row.without)}</b></span></div>
+              <p class="text-xs text-gray-300 mt-2">Variação de nota · ${signed(row.without-row.full)}</p></article>`;
+          }).join('');
+          const divergences=paired.map(({g,without})=>({
+            name:designers.get(g.d),title:g.l.titulo||g.l.title||'',diff:total(g.notes.get(judge))-without
+          })).sort((a,b)=>Math.abs(b.diff)-Math.abs(a.diff)).slice(0,3);
+          const criteria=CRITERIOS.map((name,index)=>({
+            name,difference:mean(paired.map(({g})=>{
+              const other=mean([...g.notes].filter(([id])=>id!==judge).map(([,note])=>note.nota[index]));
+              return Math.abs(g.notes.get(judge).nota[index]-other);
+            }))
+          })).sort((a,b)=>(b.difference??0)-(a.difference??0));
+          const bias=mean(paired.map(({g,without})=>total(g.notes.get(judge))-without));
+          comparisonResult.innerHTML=`${leader}
+            ${missing.length?`<p class="text-xs text-amber-200">Sem nota de outro jurado em pelo menos uma criação · ${missing.map(esc).join(', ')}.</p>`:''}
+            ${cards}
+            ${paired.length?`<div class="rounded-lg border border-fashion-700 p-3 space-y-2"><h4 class="font-semibold text-fashion-gold">Onde o jurado mais divergiu</h4>
+              <p class="text-sm">Diferença média em relação aos demais · ${signed(bias)} ponto(s) por criação, em 50.</p>
+              <p class="text-sm">Critério com maior diferença média absoluta · ${esc(criteria[0].name)} (${fmt(criteria[0].difference)} em 10).</p>
+              ${divergences.map(row=>`<p class="text-sm">${esc([row.name,row.title].filter(Boolean).join(' · '))} <strong>${signed(row.diff)} pontos</strong></p>`).join('')}</div>`:''}
+            <p class="text-xs text-gray-400">${useMean?'Média':'Soma'} das médias dos looks avaliados por Designer. ${penaltySnap?'Penalidades registradas incluídas.':'Penalidades indisponíveis nesta consulta.'} As duas listas usam o mesmo grupo de Designers comparáveis. A simulação usa as notas do arquivo e não reaplica twists nem desempates oficiais.</p>`;
+        };
+        const updateSimulationWeek=()=>{
+          weekLooks=all.filter(g=>g.r===simulationRound.value);
+          const available=new Set(weekLooks.flatMap(g=>[...g.notes.keys()]));
+          excludedJudge.innerHTML=options([['','Selecione um jurado'],...[...judges].filter(([id])=>available.has(id))]);
+          excludedJudge.disabled=!available.size;
+          renderComparison();
+        };
+        simulationRound.addEventListener('change',updateSimulationWeek);
+        excludedJudge.addEventListener('change',renderComparison);
+        updateSimulationWeek();
         const beautyLook=g=>g.l.themeId==='theme_beauty_eye'||[...g.notes.values()].some(a=>a.themeId==='theme_beauty_eye');
         const beautySlot=g=>Number(g.l.slot||[...g.notes.values()][0]?.slot||1);
         const lookStage=g=>beautyLook(g)?(beautySlot(g)===2?'ANOTHER POINT OF VIEW':'MY VISION'):'';
@@ -2835,7 +2927,6 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
           const score=a=>c==='total'?a.nota.reduce((x,y)=>x+y,0):a.nota[Number(c)];
           const base=all.filter(g=>(r==='all'||g.r===r)&&(d==='all'||g.d===d)&&(s==='all'||g.status===s));
           const rows=base.map(g=>({...g,v:mean([...g.notes].filter(([id])=>j==='all'||id===j).map(([,a])=>score(a)))})).filter(g=>g.v!==null);
-          const bucket=(arr,key)=>{const m=new Map();arr.forEach(x=>{const k=key(x);if(!m.has(k))m.set(k,[]);m.get(k).push(x)});return m};
           const byJudge=[...judges].map(([id,name])=>{const a=base.filter(g=>g.notes.has(id));const v=a.map(g=>score(g.notes.get(id)));return {id,name,v:mean(v),count:a.length, weeks:new Set(a.map(g=>g.r)).size,low:v.length?Math.min(...v):null,high:v.length?Math.max(...v):null}}).filter(x=>x.count&&(j==='all'||j===x.id));
           let rank=rows.map(g=>({name:designers.get(g.d),sub:`${fauRoundDisplayName(g.r,episodes.get(g.r))} · ${g.status}${lookStage(g)?' · '+lookStage(g):''}`,v:g.v,g}));
           if(mode==='week')rank=[...bucket(rows,g=>g.r)].map(([k,a])=>({name:fauRoundDisplayName(k,episodes.get(k)),sub:`${a.length} criações`,v:mean(a.map(g=>g.v))}));
@@ -2847,7 +2938,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
           const spread=rows.filter(g=>g.notes.size>1).map(g=>({g,v:Math.max(...[...g.notes.values()].map(score))-Math.min(...[...g.notes.values()].map(score))})).sort((a,b)=>b.v-a.v);
           $('#jvResults').innerHTML=`<div class="grid grid-cols-2 md:grid-cols-4 gap-2">${[['Criações',rows.length],['Média',fmt(mean(rows.map(g=>g.v)))],['Maior nota',fmt(rows.length?Math.max(...rows.map(g=>g.v)):null)],['Menor nota',fmt(rows.length?Math.min(...rows.map(g=>g.v)):null)]].map(([k,v])=>`<div class="bg-fashion-900 border border-fashion-700 rounded-xl p-3"><p class="text-xs text-gray-400">${k}</p><strong class="text-2xl text-fashion-gold">${v}</strong></div>`).join('')}</div>${panel('Rankings',cards||'<p>Sem avaliações para estes filtros.</p>')}${panel('Judging DNA',byJudge.sort((a,b)=>b.v-a.v).map(x=>`<div class="border-b border-fashion-700 pb-3"><div class="flex justify-between"><strong>${esc(x.name)}</strong><b class="text-fashion-gold">${fmt(x.v)}</b></div><p class="text-xs text-gray-400">${x.count} looks · ${x.weeks} semanas · mín. ${fmt(x.low)} · máx. ${fmt(x.high)}</p>${bar(x.v)}</div>`).join('')||'Sem notas')}${panel('Evolução por semana',rounds.filter(w=>r==='all'||r===w).map(w=>{const a=rows.filter(g=>g.r===w);return `<div><strong>${esc(fauWeekLabel(w))}</strong><div class="flex justify-between text-xs"><span>Média · ${a.length} looks</span><b>${fmt(mean(a.map(g=>g.v)))}</b></div>${bar(mean(a.map(g=>g.v))||0)}${byJudge.map(x=>{const id=x.id;const v=mean(a.filter(g=>g.notes.has(id)).map(g=>score(g.notes.get(id))));return `<div class="flex justify-between text-xs text-gray-400"><span>${esc(x.name)}</span><span>${fmt(v)}</span></div>`}).join('')}</div>`}).join(''))}${panel('Consensos e divergências',spread.length?`<p class="text-xs text-gray-400">Diferença entre maior e menor nota da bancada completa.</p>${[...spread.slice(0,3),...spread.slice(-3).filter(x=>!spread.slice(0,3).includes(x))].map(x=>`<div class="flex justify-between gap-2 text-sm"><span>${esc(designers.get(x.g.d))} · ${esc(fauWeekLabel(x.g.r))}</span><b>${fmt(x.v)}</b></div>`).join('')}`:'Sem avaliações comparáveis.') }<p class="text-xs text-gray-400">Análise de notas brutas, sem penalidades. Acumulado analítico soma médias por semana (múltiplos looks têm peso igual dentro da semana). Rodadas sem resultado são provisórias. Ausências não valem zero. Classificações vêm do histórico oficial; não são recalculadas.</p>`;
         };
-        body.querySelectorAll('select').forEach(e=>e.addEventListener('change',render));$('#jvRefresh').onclick=()=>VIEWS.judgesvault();render();
+        body.querySelectorAll('select').forEach(e=>{if(!simulation.contains(e))e.addEventListener('change',render);});$('#jvRefresh').onclick=()=>VIEWS.judgesvault();render();
       }catch(e){if(allowed()&&root.isConnected)body.textContent='Não foi possível carregar o arquivo: '+(e.message||e);}
     };
 
