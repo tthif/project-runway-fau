@@ -2837,12 +2837,13 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         const panel=(title,content)=>`<section class="rounded-xl border border-fashion-700 bg-fashion-900 p-4 space-y-3"><h3 class="font-cinzel text-fashion-gold text-lg">${title}</h3>${content}</section>`;
         body.innerHTML=`<div class="grid grid-cols-2 md:grid-cols-3 gap-3">${select('jvRound','Semana',[['all','Temporada completa'],...rounds.map(r=>[r,fauRoundDisplayName(r,episodes.get(r))])])}${select('jvJudge','Jurado',[['all','Média dos jurados'],...judges])}${select('jvDesigner','Designer',[['all','Todos'],...[...designers].sort((a,b)=>String(a[1]).localeCompare(String(b[1]),'pt-BR',{sensitivity:'base'}))])}${select('jvStatus','Classificação',[['all','Todas'],...([...new Set(all.map(g=>g.status))].map(s=>[s,s]))])}${select('jvCriterion','Critério',[['total','Total / 50'],...CRITERIOS.map((c,i)=>[i,c])])}${select('jvMode','Ranking',[['look','Por criação'],['mean','Designer · média por semana'],['sum','Designer · acumulado'],['week','Por semana'],['judge','Por jurado']])}</div><div class="flex justify-end"><button id="jvRefresh" class="text-fashion-gold text-xs border border-fashion-700 rounded px-4">Atualizar dados</button></div><div id="jvResults" class="space-y-4"></div>`;
         const episodeLabel=r=>fauRoundDisplayName(r,episodes.get(r));
-        const simulation=document.createElement('div');
-        simulation.innerHTML=panel('Ranking sem um jurado',
-          `<div class="grid gap-3 sm:grid-cols-2">${select('jvSimRound','Semana da simulação',[['','Selecione uma semana'],...[...rounds].reverse().map(r=>[r,episodeLabel(r)])])}${select('jvSimJudge','Jurado a retirar',[['','Selecione um jurado']])}</div>
+        const simulation=document.createElement('details');
+        simulation.className='mt-5 rounded-lg border border-fashion-700 bg-fashion-950';
+        simulation.innerHTML=`<summary class="cursor-pointer min-h-11 px-4 py-3 text-sm text-gray-300">Ranking sem um jurado</summary>
+          <div class="px-4 pb-4 space-y-3"><div class="grid gap-3 sm:grid-cols-2">${select('jvSimRound','Semana da simulação',[['','Selecione uma semana'],...[...rounds].reverse().map(r=>[r,episodeLabel(r)])])}${select('jvSimJudge','Jurado a retirar',[['','Selecione um jurado']])}</div>
            <p class="text-xs text-gray-400">Simulação privada com as avaliações disponíveis. Empates compartilham a posição. O resultado oficial continua registrado.</p>
-           <p id="jvSimSummary" class="text-sm text-fashion-gold" role="status"></p><div id="jvSimResults" class="space-y-3"></div>`);
-        body.prepend(simulation);
+           <p id="jvSimSummary" class="text-sm text-fashion-gold" role="status"></p><div id="jvSimResults" class="space-y-3"></div></div>`;
+        body.append(simulation);
         const simulationRound=simulation.querySelector('#jvSimRound');
         const excludedJudge=simulation.querySelector('#jvSimJudge');
         const comparisonSummary=simulation.querySelector('#jvSimSummary');
