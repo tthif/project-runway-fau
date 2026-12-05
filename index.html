@@ -5941,10 +5941,28 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             }));
         }catch(e){if(root.isConnected)root.innerHTML=`<p class="text-xs text-amber-300">Não foi possível carregar críticas: ${esc(e.message)}</p>`;}
     };
-        const creativeDossier = (look) => {
+    const fauIsSeductionLook = look => !!look && fauRoundThemeId(look.rodada,look) === 'theme_art_seduction';
+    const fauSeductionElement = look => String(look?.twistValue || '').trim();
+    const fauSeductionEnvelopeLabel = 'Elemento do envelope';
+    const fauSeductionEnvelopeText = look => fauSeductionElement(look) || 'Elemento não localizado';
+    const fauReadSeductionEnvelope = async look => {
+        if(!fauIsSeductionLook(look))return '';
+        const saved=fauSeductionElement(look);
+        if(saved || !look.uid || !look.rodada)return saved;
+        try{
+            const draw=(await db.doc(`sorteios/${look.rodada}_${look.uid}`).get()).data();
+            if(draw?.themeId==='theme_art_seduction' && draw.uid===look.uid && String(draw.rodada)===String(look.rodada))return String(draw.value||'').trim();
+        }catch(error){
+            console.warn('[Art of Seduction] Não foi possível consultar o envelope:',error.code||error.message);
+        }
+        return '';
+    };
+    const fauSeductionEnvelopeCaption = look => fauIsSeductionLook(look) ? `\n\n*${fauSeductionEnvelopeLabel}:* ${fauSeductionEnvelopeText(look)}` : '';
+
+        const creativeDossier = (look,showTwist=true) => {
         const theme=SEASON_THEMES[look.themeId] || getTheme();
         const extra=look.themeExtra?.trim();
-        const twist=look.twistValue?.trim();
+        const twist=showTwist ? look.twistValue?.trim() : '';
         const fm=look.finaleMeta;
         if(!extra && !twist && !fm)return '';
         const finalDossier=fm ? `<div class="space-y-1 text-xs text-gray-300 border-t border-fashion-700 pt-2">
@@ -6186,6 +6204,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                         <div class="grid grid-cols-1 md:grid-cols-12 gap-6">
                             <div class="md:col-span-4 space-y-3">
                                 <div class="font-cinzel font-bold text-fashion-gold text-sm">${esc(juryLiveName(look))}</div>
+                                ${fauIsSeductionLook(look)?`<p data-jury-envelope class="rounded border border-fashion-gold/50 bg-fashion-950 p-3 text-sm text-gray-300">${fauSeductionEnvelopeLabel} · <strong class="text-fashion-gold">${esc(fauSeductionEnvelopeText(look))}</strong></p>`:''}
                                 ${beautyJury&&beautySecondOpen()?`<div class="rounded border ${Number(look.slot)===2?'border-purple-400/60 text-purple-200':'border-fashion-gold/60 text-fashion-gold'} p-2 text-xs font-semibold">${Number(look.slot)===2?'02 · Another Point of View — Reinterpretação':'01 · My Vision — Criação original'}</div>`:''}
                                 <p class="text-xs ${ev.nota?'text-green-300':'text-amber-200'}">${draftScores.has(look.id)?'● Alterações não salvas':ev.nota?'✓ Avaliação salva':'○ Avaliação pendente'}</p>
                                 ${globalState.themeId==='w02_new_form' ? (()=>{
@@ -6209,7 +6228,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                                       <details class="fau-jury-dossier border border-fashion-700 rounded"><summary class="p-3 text-xs text-fashion-gold cursor-pointer">LER CONCEITO NOVO ⌄</summary><p class="text-xs text-gray-300 whitespace-pre-wrap px-3 pb-3">${esc(look.mem||'Sem conceito')}</p></details>
                                     </div>
                                   </section>`;
-                                })() : `${secondVision&&original?`<div class="fau-jury-compare"><div class="fau-jury-compare-tabs" role="group" aria-label="Modo de visualização"><button type="button" data-action="jury-compare" data-mode="second" aria-pressed="true">ANOTHER POINT OF VIEW</button><button type="button" data-action="jury-compare" data-mode="both" aria-pressed="false">COMPARE</button></div><div class="fau-jury-compare-grid" data-mode="second">${[original,look].map((item,i)=>`<figure data-vision="${i?"second":"original"}"><figcaption>${i?"ANOTHER POINT OF VIEW":"MY VISION"}</figcaption><button type="button" data-action="jury-enlarge" data-src="${esc(item.url)}" aria-label="Ampliar ${esc(item.titulo||"look")}"><img src="${esc(item.url)}" alt="${esc(item.titulo||"Look")}" loading="lazy"></button><strong>${esc(item.titulo||"Sem título")}</strong><small>${esc(i||isAdmin||globalState.liberado?juryLiveName(item):'Criação original')}</small></figure>`).join("")}</div></div>`:`<img src="${esc(look.url)}" class="fau-jury-look-photo w-full img-look rounded border border-fashion-700 shadow-lg" loading="lazy">`}${creativeDossier(look)}${secondVision&&!original?`<p class="font-cinzel text-fashion-gold text-sm">${esc(look.titulo||"Sem título")}</p>`:""}<details class="fau-jury-dossier bg-fashion-950 rounded border border-fashion-700"><summary class="flex items-center justify-between gap-2 p-3 cursor-pointer text-fashion-gold text-xs font-semibold"><span>${secondVision?('LER CONCEITO ORIGINAL RECEBIDO'+(original?' · '+esc(original.titulo||'')+' — '+esc(juryLiveName(original)):'')):`LER CONCEITO · ${esc(look.titulo || 'Sem título')}`}</span><span aria-hidden="true">⌄</span></summary><p class="text-xs text-gray-300 leading-relaxed whitespace-pre-wrap px-3 pb-3">${esc(look.mem)}</p></details>`}
+                                })() : `${secondVision&&original?`<div class="fau-jury-compare"><div class="fau-jury-compare-tabs" role="group" aria-label="Modo de visualização"><button type="button" data-action="jury-compare" data-mode="second" aria-pressed="true">ANOTHER POINT OF VIEW</button><button type="button" data-action="jury-compare" data-mode="both" aria-pressed="false">COMPARE</button></div><div class="fau-jury-compare-grid" data-mode="second">${[original,look].map((item,i)=>`<figure data-vision="${i?"second":"original"}"><figcaption>${i?"ANOTHER POINT OF VIEW":"MY VISION"}</figcaption><button type="button" data-action="jury-enlarge" data-src="${esc(item.url)}" aria-label="Ampliar ${esc(item.titulo||"look")}"><img src="${esc(item.url)}" alt="${esc(item.titulo||"Look")}" loading="lazy"></button><strong>${esc(item.titulo||"Sem título")}</strong><small>${esc(i||isAdmin||globalState.liberado?juryLiveName(item):'Criação original')}</small></figure>`).join("")}</div></div>`:`<img src="${esc(look.url)}" class="fau-jury-look-photo w-full img-look rounded border border-fashion-700 shadow-lg" loading="lazy">`}${creativeDossier(look,!fauIsSeductionLook(look))}${secondVision&&!original?`<p class="font-cinzel text-fashion-gold text-sm">${esc(look.titulo||"Sem título")}</p>`:""}<details class="fau-jury-dossier bg-fashion-950 rounded border border-fashion-700"><summary class="flex items-center justify-between gap-2 p-3 cursor-pointer text-fashion-gold text-xs font-semibold"><span>${secondVision?('LER CONCEITO ORIGINAL RECEBIDO'+(original?' · '+esc(original.titulo||'')+' — '+esc(juryLiveName(original)):'')):`LER CONCEITO · ${esc(look.titulo || 'Sem título')}`}</span><span aria-hidden="true">⌄</span></summary><p class="text-xs text-gray-300 leading-relaxed whitespace-pre-wrap px-3 pb-3">${esc(look.mem)}</p></details>`}
                             </div>
                             <div class="fau-jury-scoring md:col-span-8 space-y-4 text-xs">
                                 <div class="flex justify-between items-center border-b border-fashion-700 pb-2">
@@ -6387,8 +6406,16 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             sub(beautyRef(),snap=>{beautyJuryState=snap.data()||{};beautyPhase=beautyJuryState.phase||'first';checkGate();});
         }
         if(juryCanViewLooks()) sub(beautyJury&&!beautySecondOpen()?db.collection('looks').where('rodada','==',globalState.rodada).where('slot','==',1):db.collection('looks').where('rodada', '==', globalState.rodada || '-'), snap => {
-            supremeAllJuryLooks=snap.docs.map(d => ({ ...d.data(), id: d.id }));
+            const loadedLooks=snap.docs.map(d => ({ ...d.data(), id: d.id }));
+            supremeAllJuryLooks=loadedLooks;
             refreshSupremeJury();
+            const pending=loadedLooks.filter(look=>fauIsSeductionLook(look)&&!fauSeductionElement(look));
+            const juryHost=$('#juryCardsContainer');
+            if(pending.length)Promise.all(pending.map(fauReadSeductionEnvelope)).then(elements=>{
+                if(!juryHost?.isConnected || supremeAllJuryLooks!==loadedLooks || !juryCanViewLooks())return;
+                elements.forEach((element,index)=>{if(element)pending[index].twistValue=element;});
+                if(elements.some(Boolean))refreshSupremeJury();
+            });
         });
         if(juryCanViewLooks() && globalState.themeId==='theme_next_supreme') sub(supremeRef(),snap=>{supremeJuryState=snap.data()||null;refreshSupremeJury();});
 
@@ -6618,7 +6645,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 const secondVision=beautyShare&&Number(look.slot)===2;
                 const sourceAssignment=secondVision?beautyBroadcast?.assignments?.find(a=>a.uid===look.uid):null;
                 const sourceLook=secondVision?looks.find(l=>Number(l.slot)===1&&l.uid===sourceAssignment?.sourceUid):null;
-                const caption=beautyShare?`*${runwayName(look)}*\n\n*${secondVision?'ANOTHER POINT OF VIEW':'MY VISION'}*\n\n_${look.titulo||'Nova criação'}_${secondVision?(sourceLook?`\n\nReleitura de _${sourceLook.titulo}_ — ${runwayName(sourceLook)}`:''):`\n\n${look.mem||''}`}`:`*${runwayName(look)}*\n\n${mutationLine}_${look.titulo||'Nova criação'}_\n\n${look.mem||''}`;
+                const envelope=fauIsSeductionLook(look)?fauSeductionEnvelopeCaption({...look,twistValue:await fauReadSeductionEnvelope(look)}):'';
+                const caption=beautyShare?`*${runwayName(look)}*\n\n*${secondVision?'ANOTHER POINT OF VIEW':'MY VISION'}*\n\n_${look.titulo||'Nova criação'}_${secondVision?(sourceLook?`\n\nReleitura de _${sourceLook.titulo}_ — ${runwayName(sourceLook)}`:''):`\n\n${look.mem||''}`}`:`*${runwayName(look)}*\n\n${mutationLine}_${look.titulo||'Nova criação'}_${envelope}\n\n${look.mem||''}`;
                 if(navigator.share && navigator.canShare?.({files})){
                     try{
                         await navigator.share({files,text:caption});
@@ -8809,6 +8837,10 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
           }
           if(!rank.length)throw new Error('Ainda não há envios ou avaliações para preparar a sequência.');
           const looks=lookSnap.docs.map(d=>({id:d.id,...d.data()}));
+          if(globalState.themeId==='theme_art_seduction')await Promise.all(looks.filter(look=>!fauSeductionElement(look)).map(async look=>{
+            const element=await fauReadSeductionEnvelope(look);
+            if(element)look.twistValue=element;
+          }));
           const critiques=critSnap.docs.map(d=>d.data()).filter(d=>d.received);
           const profiles=profileSnap.docs.map(d=>({uid:d.id,...d.data()}));
           // Somente looks efetivamente enviados concorrem às posições e ao BOTTOM.
@@ -8861,7 +8893,6 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const position=hasRank?(Number(r.pos||r.posicao)||index+1):null;
             const status=String(r.status||'').toUpperCase().replace(/\bTOP\b/g,'HIGH').replace(/^WIN.*$/,'WIN');
             const selected=selectedLooks(r),look=selected[0],photo=photoUrl(look);
-            const caption=`*${position?position+'º LUGAR — ':''}${name.replace(/[*~_`]/g,' ')}*\n\n${captionTitlesFor(selected)}${status?`\n\n*${status}*`:''}`;
             const related=critiques.filter(c=>c.maison===name);
             const sorted=related.slice().sort(orderCritiques);
             const label=`${position?position+'º LUGAR — ':''}${name}`;
@@ -8872,6 +8903,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 <p class="text-xs text-fashion-gold">01 · ${dual?'DUAS CRIAÇÕES + LEGENDA':'CRIAÇÃO ENVIADA PELO DESIGNER + LEGENDA'}</p>${!hasRank?'<p class="text-xs text-amber-200">Prévia: posição e classificação aparecem quando as notas forem encerradas.</p>':''}
                 ${dual?`<div class="grid grid-cols-2 gap-2">${selected.map(l=>`<div><img src="${escAttr(photoUrl(l))}" class="w-full aspect-[3/4] object-contain rounded bg-black"><p class="text-xs text-fashion-gold font-semibold text-center mt-2 leading-tight">${lookLabel(l)}</p></div>`).join('')}</div>${selected.length!==2?'<p class="text-xs text-amber-200">Uma das criações está indisponível.</p>':''}`:photo?`<img src="${escAttr(photo)}" alt="Look de ${escAttr(name)}" loading="lazy" class="max-h-72 w-full object-contain rounded bg-black">`:'<p class="text-xs text-amber-200">Criação não encontrada nos envios desta rodada. Nenhuma foto de perfil será usada como substituta.</p>'}
                 <p class="text-sm font-semibold">${escAttr(label)}</p><p class="text-sm italic text-gray-200 whitespace-pre-line">${escAttr(titlesFor(selected))}</p><p class="text-xs font-bold ${statusColor}">${escAttr(status||'CLASSIFICAÇÃO INDISPONÍVEL')}</p>
+                ${fauIsSeductionLook(look)?`<p class="text-sm text-fashion-gold">${fauSeductionEnvelopeLabel} · ${escAttr(fauSeductionEnvelopeText(look))}</p>`:''}
                 <div class="flex flex-wrap gap-2"><button type="button" data-broadcast-copy="${index}" class="border border-fashion-gold rounded px-3 py-2 text-xs">Copiar legenda</button>${(dual?selected.length===2:photo)?`<button type="button" data-broadcast-photo="${index}" class="border border-fashion-700 rounded px-3 py-2 text-xs">${dual?'Compartilhar montagem + legenda':'Compartilhar foto + legenda'}</button>`:''}<label class="text-xs flex items-center gap-2"><input type="checkbox" data-broadcast-done="${index}:foto" ${progress[`${index}:foto`]?'checked':''}> Enviado</label></div>
               </div>
               ${sorted.length?sorted.map((c,j)=>{
@@ -8894,7 +8926,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const name=String(r.ate||r.nome||'Designer');
             const position=hasRank?(Number(r.pos)||i+1):null,status=String(r.status||'').toUpperCase();
             const selected=selectedLooks(r);
-            messages.push({key:`${i}:foto`,text:`*${position?position+'º LUGAR — ':''}${name.replace(/[*~_`]/g,' ')}*\n\n${captionTitlesFor(selected)}${status?`\n\n*${status}*`:''}`});
+            messages.push({key:`${i}:foto`,text:`*${position?position+'º LUGAR — ':''}${name.replace(/[*~_`]/g,' ')}*\n\n${captionTitlesFor(selected)}${fauSeductionEnvelopeCaption(selected[0])}${status?`\n\n*${status}*`:''}`});
             const related=critiques.filter(c=>c.maison===name).sort(orderCritiques);
             related.forEach((c,j)=>{
               const juror=isHostJuror(c)?'FAU':jurorName(c);
@@ -11515,6 +11547,10 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                         const id=previous?.id||`${round}_${uid}_${slot-1}`;
                         const lookRef=db.doc(`looks/${id}`);
                         const data={uid,ate:name,rodada:round,themeId:theme?.id||globalState.themeId||null,slot,titulo:title,mem:concept,url:photo,t:previous?.t||now(),adminSubmitted:true,adminUpdatedAt:now()};
+                        if(theme?.id==='theme_art_seduction'){
+                            const element=await fauReadSeductionEnvelope({...data,twistValue:previous?.twistValue});
+                            if(element)data.twistValue=element;
+                        }
                         const batch=db.batch();
                         batch.set(lookRef,data,{merge:true});
                         batch.set(db.doc(`envios/${id}`),{rodada:round,uid},{merge:true});
@@ -12480,7 +12516,7 @@ const root=document.getElementById('mainView');if(root)new MutationObserver(inst
 let dialog=null,previousFocus=null;
 function close(){if(!dialog)return;dialog.remove();dialog=null;document.removeEventListener('keydown',keys);if(previousFocus?.isConnected)previousFocus.focus();}
 function keys(e){if(e.key==='Escape'){e.preventDefault();close();}if(e.key==='Tab'&&dialog){e.preventDefault();dialog.querySelector('button')?.focus();}}
-function open(img){close();previousFocus=img;dialog=document.createElement('div');dialog.className='fau-jury-photo-dialog';dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('aria-label','Fotografia da criação ampliada');dialog.innerHTML='<div class="fau-jury-photo-panel"><div class="fau-jury-photo-head"><span>PROJECT RUNWAY: FAU · JURY VIEW</span><button type="button" aria-label="Fechar fotografia">✕ FECHAR</button></div><img alt="Fotografia da criação ampliada"></div>';const photo=dialog.querySelector('img');photo.src=img.currentSrc||img.src;photo.alt=img.alt||'Look para avaliação';dialog.querySelector('button').onclick=close;dialog.addEventListener('click',e=>{if(e.target===dialog)close();});document.body.appendChild(dialog);document.addEventListener('keydown',keys);dialog.querySelector('button').focus();}
+function open(img){close();previousFocus=img;dialog=document.createElement('div');dialog.className='fau-jury-photo-dialog';dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('aria-label','Fotografia da criação ampliada');dialog.innerHTML='<div class="fau-jury-photo-panel"><div class="fau-jury-photo-head"><span>PROJECT RUNWAY: FAU · JURY VIEW</span><button type="button" aria-label="Fechar fotografia">✕ FECHAR</button></div><img alt="Fotografia da criação ampliada"></div>';const photo=dialog.querySelector('img');photo.src=img.currentSrc||img.src;photo.alt=img.alt||'Look para avaliação';const envelope=img.closest('.fau-jury-card')?.querySelector('[data-jury-envelope]');if(envelope)photo.before(envelope.cloneNode(true));dialog.querySelector('button').onclick=close;dialog.addEventListener('click',e=>{if(e.target===dialog)close();});document.body.appendChild(dialog);document.addEventListener('keydown',keys);dialog.querySelector('button').focus();}
 document.addEventListener('click',e=>{const img=e.target.closest?.('#juryCardsContainer img.img-look');if(!img)return;open(img);});
 document.addEventListener('keydown',e=>{if(e.key!=='Enter'&&e.key!==' ')return;const img=e.target.closest?.('#juryCardsContainer img.img-look');if(!img)return;e.preventDefault();open(img);});
 })();
