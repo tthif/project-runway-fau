@@ -5957,7 +5957,11 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         }
         return '';
     };
-    const fauSeductionEnvelopeCaption = look => fauIsSeductionLook(look) ? `\n\n*${fauSeductionEnvelopeLabel}:* ${fauSeductionEnvelopeText(look)}` : '';
+    const fauSeductionEnvelopeCaption = look => {
+        if(!fauIsSeductionLook(look))return '';
+        const element=fauSeductionElement(look).replace(/^(?:\p{Extended_Pictographic}[\uFE0E\uFE0F\u200D]*\s*)+/u,'');
+        return element ? `${element}\n\n` : '';
+    };
 
         const creativeDossier = (look,showTwist=true) => {
         const theme=SEASON_THEMES[look.themeId] || getTheme();
@@ -6646,7 +6650,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 const sourceAssignment=secondVision?beautyBroadcast?.assignments?.find(a=>a.uid===look.uid):null;
                 const sourceLook=secondVision?looks.find(l=>Number(l.slot)===1&&l.uid===sourceAssignment?.sourceUid):null;
                 const envelope=fauIsSeductionLook(look)?fauSeductionEnvelopeCaption({...look,twistValue:await fauReadSeductionEnvelope(look)}):'';
-                const caption=beautyShare?`*${runwayName(look)}*\n\n*${secondVision?'ANOTHER POINT OF VIEW':'MY VISION'}*\n\n_${look.titulo||'Nova criação'}_${secondVision?(sourceLook?`\n\nReleitura de _${sourceLook.titulo}_ — ${runwayName(sourceLook)}`:''):`\n\n${look.mem||''}`}`:`*${runwayName(look)}*\n\n${mutationLine}_${look.titulo||'Nova criação'}_${envelope}\n\n${look.mem||''}`;
+                const caption=beautyShare?`*${runwayName(look)}*\n\n*${secondVision?'ANOTHER POINT OF VIEW':'MY VISION'}*\n\n_${look.titulo||'Nova criação'}_${secondVision?(sourceLook?`\n\nReleitura de _${sourceLook.titulo}_ — ${runwayName(sourceLook)}`:''):`\n\n${look.mem||''}`}`:`*${runwayName(look)}*\n\n${mutationLine}${envelope}_${look.titulo||'Nova criação'}_\n\n${look.mem||''}`;
                 if(navigator.share && navigator.canShare?.({files})){
                     try{
                         await navigator.share({files,text:caption});
@@ -8893,6 +8897,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const position=hasRank?(Number(r.pos||r.posicao)||index+1):null;
             const status=String(r.status||'').toUpperCase().replace(/\bTOP\b/g,'HIGH').replace(/^WIN.*$/,'WIN');
             const selected=selectedLooks(r),look=selected[0],photo=photoUrl(look);
+            const envelope=fauSeductionEnvelopeCaption(look).trim();
             const related=critiques.filter(c=>c.maison===name);
             const sorted=related.slice().sort(orderCritiques);
             const label=`${position?position+'º LUGAR — ':''}${name}`;
@@ -8902,8 +8907,9 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
               <div class="border border-fashion-700 rounded-lg p-3 space-y-2">
                 <p class="text-xs text-fashion-gold">01 · ${dual?'DUAS CRIAÇÕES + LEGENDA':'CRIAÇÃO ENVIADA PELO DESIGNER + LEGENDA'}</p>${!hasRank?'<p class="text-xs text-amber-200">Prévia: posição e classificação aparecem quando as notas forem encerradas.</p>':''}
                 ${dual?`<div class="grid grid-cols-2 gap-2">${selected.map(l=>`<div><img src="${escAttr(photoUrl(l))}" class="w-full aspect-[3/4] object-contain rounded bg-black"><p class="text-xs text-fashion-gold font-semibold text-center mt-2 leading-tight">${lookLabel(l)}</p></div>`).join('')}</div>${selected.length!==2?'<p class="text-xs text-amber-200">Uma das criações está indisponível.</p>':''}`:photo?`<img src="${escAttr(photo)}" alt="Look de ${escAttr(name)}" loading="lazy" class="max-h-72 w-full object-contain rounded bg-black">`:'<p class="text-xs text-amber-200">Criação não encontrada nos envios desta rodada. Nenhuma foto de perfil será usada como substituta.</p>'}
-                <p class="text-sm font-semibold">${escAttr(label)}</p><p class="text-sm italic text-gray-200 whitespace-pre-line">${escAttr(titlesFor(selected))}</p><p class="text-xs font-bold ${statusColor}">${escAttr(status||'CLASSIFICAÇÃO INDISPONÍVEL')}</p>
-                ${fauIsSeductionLook(look)?`<p class="text-sm text-fashion-gold">${fauSeductionEnvelopeLabel} · ${escAttr(fauSeductionEnvelopeText(look))}</p>`:''}
+                <p class="text-sm font-semibold">${escAttr(label)}</p>
+                ${envelope?`<p class="text-sm text-fashion-gold">${escAttr(envelope)}</p>`:''}
+                <p class="text-sm italic text-gray-200 whitespace-pre-line">${escAttr(titlesFor(selected))}</p><p class="text-xs font-bold ${statusColor}">${escAttr(status||'CLASSIFICAÇÃO INDISPONÍVEL')}</p>
                 <div class="flex flex-wrap gap-2"><button type="button" data-broadcast-copy="${index}" class="border border-fashion-gold rounded px-3 py-2 text-xs">Copiar legenda</button>${(dual?selected.length===2:photo)?`<button type="button" data-broadcast-photo="${index}" class="border border-fashion-700 rounded px-3 py-2 text-xs">${dual?'Compartilhar montagem + legenda':'Compartilhar foto + legenda'}</button>`:''}<label class="text-xs flex items-center gap-2"><input type="checkbox" data-broadcast-done="${index}:foto" ${progress[`${index}:foto`]?'checked':''}> Enviado</label></div>
               </div>
               ${sorted.length?sorted.map((c,j)=>{
@@ -8926,7 +8932,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const name=String(r.ate||r.nome||'Designer');
             const position=hasRank?(Number(r.pos)||i+1):null,status=String(r.status||'').toUpperCase();
             const selected=selectedLooks(r);
-            messages.push({key:`${i}:foto`,text:`*${position?position+'º LUGAR — ':''}${name.replace(/[*~_`]/g,' ')}*\n\n${captionTitlesFor(selected)}${fauSeductionEnvelopeCaption(selected[0])}${status?`\n\n*${status}*`:''}`});
+            messages.push({key:`${i}:foto`,text:`*${position?position+'º LUGAR — ':''}${name.replace(/[*~_`]/g,' ')}*\n\n${fauSeductionEnvelopeCaption(selected[0])}${captionTitlesFor(selected)}${status?`\n\n*${status}*`:''}`});
             const related=critiques.filter(c=>c.maison===name).sort(orderCritiques);
             related.forEach((c,j)=>{
               const juror=isHostJuror(c)?'FAU':jurorName(c);
