@@ -8028,15 +8028,22 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 db.collection('perfis').where('role','==','estilista').get()
             ]);
             if (!loading.isConnected) return;
-            const names = new Map((profiles.value?.docs || []).map(doc => [doc.id,doc.data().ate]));
+            const designers = (profiles.value?.docs || []).map(doc => ({...doc.data(),uid:doc.id}));
+            const names = new Map(designers.map(designer => [designer.uid,designer.ate]));
+            const activeDesigners = designers.filter(designer =>
+                designer.ate?.trim() && designer.ate !== 'Público' && !designer.disabled && !designer.out &&
+                !designer.eliminado && designer.ativo !== false && String(designer.status || '').toUpperCase() !== 'OUT'
+            );
             const currentRound = String(globalState.rodada || '');
+            const currentTheme = getTheme();
+            const trackPending = profiles.status === 'fulfilled' && (themeHasDraw(currentTheme) || currentTheme?.drawType === 'faction_choice');
             const rounds = new Map(currentRound ? [[currentRound,{metadata:globalState,entries:[]}]] : []);
             for (const doc of draws.value?.docs || []) {
                 const data = doc.data();
                 const uid = data.uid || doc.id.slice(doc.id.indexOf('_') + 1);
                 const round = String(data.rodada ?? (doc.id.endsWith('_'+uid) ? doc.id.slice(0,-uid.length-1) : ''));
                 if (!rounds.has(round)) rounds.set(round,{metadata:data,entries:[]});
-                rounds.get(round).entries.push({doc,data,name:names.get(uid) || data.ate || 'Designer sem nome no cadastro'});
+                rounds.get(round).entries.push({doc,data,uid,name:names.get(uid) || data.ate || 'Designer sem nome no cadastro'});
             }
             const orderedRounds = [...rounds.keys()].sort((a,b) => fauArchiveSort(b,a,rounds.get(b).metadata,rounds.get(a).metadata));
             const roundLabel = (round,metadata) => round ? fauRoundDisplayName(round,metadata) : 'Rodada não identificada';
@@ -8061,8 +8068,17 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             if (!list) return;
             const renderDraws = () => {
                 const entries = rounds.get(picker?.value)?.entries || [];
-                entries.sort((a,b) => a.name.localeCompare(b.name,'pt-BR',{sensitivity:'base',numeric:true}));
-                list.innerHTML = `<p role="status" class="text-gray-300">${entries.length ? (entries.length === 1 ? '1 escolha confirmada' : `${entries.length} escolhas confirmadas`) : 'Nenhuma escolha confirmada nesta rodada.'}</p>` + entries.map(({doc,data,name}) => {
+                const compareNames = (a,b) => a.localeCompare(b,'pt-BR',{sensitivity:'base',numeric:true});
+                entries.sort((a,b) => compareNames(a.name,b.name));
+                const confirmedIds = new Set(entries.map(entry => entry.uid));
+                const showProgress = trackPending && !!currentRound && picker?.value === currentRound;
+                const pending = showProgress ? activeDesigners.filter(designer => !confirmedIds.has(designer.uid)).sort((a,b) => compareNames(a.ate,b.ate)) : [];
+                const confirmed = activeDesigners.length - pending.length;
+                const status = showProgress ? `<section class="rounded-lg border border-fashion-gold/40 bg-fashion-900 p-3">
+                    <div role="status" class="flex flex-wrap justify-between gap-2 text-sm"><strong class="text-fashion-gold">${confirmed} de ${activeDesigners.length} Designers ativos confirmaram</strong><span class="text-gray-300">${pending.length} ${pending.length === 1 ? 'pendente' : 'pendentes'}</span></div>
+                    ${pending.length ? `<h5 class="mt-3 font-semibold text-white">Quem falta confirmar</h5><ul class="mt-1 space-y-1 text-sm break-words">${pending.map(designer => `<li>${esc(designer.ate)}</li>`).join('')}</ul>` : ''}
+                </section>` : `<p role="status" class="text-gray-300">${confirmedIds.size ? (confirmedIds.size === 1 ? '1 escolha confirmada' : `${confirmedIds.size} escolhas confirmadas`) : 'Nenhuma escolha confirmada nesta rodada.'}</p>`;
+                list.innerHTML = status + entries.map(({doc,data,name}) => {
                     const envelope = data.weddingNumbers ? fauWeddingEnvelopeGroups.map(([key,label]) => `${label} ${fauEnvelopeNumber(data.weddingNumbers[key])}`).join(' · ') : /^[1-9]\d*$/.test(String(data.envelope)) ? `Envelope ${fauEnvelopeNumber(data.envelope)}` : '';
                     return `<article class="rounded-lg border border-fashion-700 bg-fashion-900 p-3 break-words"><div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"><h5 class="text-sm font-semibold text-white">${esc(name)}</h5>${envelope ? `<span class="text-gray-300">${esc(envelope)}</span>` : ''}</div><p class="mt-1 text-sm text-fashion-gold">${esc(data.value || 'Resultado indisponível')}</p>${rawDetails(doc)}</article>`;
                 }).join('');
