@@ -8018,19 +8018,60 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             ctrlDisplay('Rascunhos privados — todas as rodadas', q.docs);
         });
         $('#ctrlDraws').onclick = safeExec(async () => {
-            const collections = ['sorteios','escolhas'];
-            const results = await Promise.allSettled(collections.map(c => db.collection(c).get()));
-            ctrl.innerHTML = '<h4 class="text-fashion-gold mb-2">🎲 Resultados de sorteios e escolhas</h4>';
-            results.forEach((r,i) => {
-                const section = document.createElement('div'); section.className = 'mb-3';
-                section.innerHTML = `<b>${esc(collections[i])}</b> — ${r.status === 'fulfilled' ? r.value.size + ' registro(s)' : 'acesso indisponível'}`;
-                if (r.status === 'fulfilled') r.value.docs.forEach(d => {
-                    const el = document.createElement('details');
-                    el.innerHTML = `<summary class="cursor-pointer">${esc(d.id)}</summary><pre class="whitespace-pre-wrap break-all">${esc(JSON.stringify(d.data(),null,2))}</pre>`;
-                    section.appendChild(el);
-                });
-                ctrl.appendChild(section);
-            });
+            const loading = document.createElement('p');
+            loading.setAttribute('role','status');
+            loading.textContent = 'Consultando os sorteios…';
+            ctrl.replaceChildren(loading);
+            const [draws,choices,profiles] = await Promise.allSettled([
+                db.collection('sorteios').get(),
+                db.collection('escolhas').get(),
+                db.collection('perfis').where('role','==','estilista').get()
+            ]);
+            if (!loading.isConnected) return;
+            const names = new Map((profiles.value?.docs || []).map(doc => [doc.id,doc.data().ate]));
+            const currentRound = String(globalState.rodada || '');
+            const rounds = new Map(currentRound ? [[currentRound,{metadata:globalState,entries:[]}]] : []);
+            for (const doc of draws.value?.docs || []) {
+                const data = doc.data();
+                const uid = data.uid || doc.id.slice(doc.id.indexOf('_') + 1);
+                const round = String(data.rodada ?? (doc.id.endsWith('_'+uid) ? doc.id.slice(0,-uid.length-1) : ''));
+                if (!rounds.has(round)) rounds.set(round,{metadata:data,entries:[]});
+                rounds.get(round).entries.push({doc,data,name:names.get(uid) || data.ate || 'Designer sem nome no cadastro'});
+            }
+            const orderedRounds = [...rounds.keys()].sort((a,b) => fauArchiveSort(b,a,rounds.get(b).metadata,rounds.get(a).metadata));
+            const roundLabel = (round,metadata) => round ? fauRoundDisplayName(round,metadata) : 'Rodada não identificada';
+            const rawDetails = doc => `<details class="mt-2 text-gray-400"><summary class="cursor-pointer">Detalhes do registro</summary><pre class="mt-2 whitespace-pre-wrap break-all">${esc(doc.id)}\n${esc(JSON.stringify(doc.data(),null,2))}</pre></details>`;
+            ctrl.innerHTML = `<div class="space-y-4">
+                <h4 class="text-fashion-gold font-cinzel text-base">Sorteios por Designer</h4>
+                ${profiles.status === 'rejected' ? '<p role="status" class="text-amber-200">Não foi possível consultar os nomes dos Designers.</p>' : ''}
+                ${draws.status === 'rejected' ? '<p role="status" class="text-amber-200">Não foi possível consultar os sorteios. Toque em Sorteios para tentar novamente.</p>' : `
+                    ${orderedRounds.length ? `<label for="ctrlDrawRound" class="block text-gray-300">Rodada<select id="ctrlDrawRound" class="mt-1 block w-full min-w-0 rounded border border-fashion-700 bg-fashion-900 p-3 text-sm text-white">${orderedRounds.map(round => `<option value="${esc(round)}">${esc(roundLabel(round,rounds.get(round).metadata))}${round === currentRound ? ' · Atual' : ''}</option>`).join('')}</select></label>` : ''}
+                    <div id="ctrlDrawEntries" class="space-y-2"></div>`}
+                <details class="border-t border-fashion-700 pt-3">
+                    <summary class="cursor-pointer text-fashion-gold">Histórico de escolhas de tema</summary>
+                    ${choices.status === 'rejected' ? '<p class="mt-2 text-amber-200">Não foi possível carregar o histórico.</p>' : choices.value.docs.map(doc => {
+                        const choice = doc.data();
+                        const title = Object.hasOwn(SEASON_THEMES,choice.opcaoId) ? SEASON_THEMES[choice.opcaoId].title : '';
+                        return `<div class="mt-2 rounded border border-fashion-700 p-3"><p class="font-semibold text-white">${esc(roundLabel(String(choice.rodada ?? doc.id)))}</p>${title ? `<p class="mt-1">Tema escolhido: ${esc(title)}</p>` : ''}${rawDetails(doc)}</div>`;
+                    }).join('') || '<p class="mt-2 text-gray-400">Nenhuma escolha registrada.</p>'}
+                </details>
+            </div>`;
+            const picker = ctrl.querySelector('#ctrlDrawRound');
+            const list = ctrl.querySelector('#ctrlDrawEntries');
+            if (!list) return;
+            const renderDraws = () => {
+                const entries = rounds.get(picker?.value)?.entries || [];
+                entries.sort((a,b) => a.name.localeCompare(b.name,'pt-BR',{sensitivity:'base',numeric:true}));
+                list.innerHTML = `<p role="status" class="text-gray-300">${entries.length ? (entries.length === 1 ? '1 escolha confirmada' : `${entries.length} escolhas confirmadas`) : 'Nenhuma escolha confirmada nesta rodada.'}</p>` + entries.map(({doc,data,name}) => {
+                    const envelope = data.weddingNumbers ? fauWeddingEnvelopeGroups.map(([key,label]) => `${label} ${fauEnvelopeNumber(data.weddingNumbers[key])}`).join(' · ') : /^[1-9]\d*$/.test(String(data.envelope)) ? `Envelope ${fauEnvelopeNumber(data.envelope)}` : '';
+                    return `<article class="rounded-lg border border-fashion-700 bg-fashion-900 p-3 break-words"><div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"><h5 class="text-sm font-semibold text-white">${esc(name)}</h5>${envelope ? `<span class="text-gray-300">${esc(envelope)}</span>` : ''}</div><p class="mt-1 text-sm text-fashion-gold">${esc(data.value || 'Resultado indisponível')}</p>${rawDetails(doc)}</article>`;
+                }).join('');
+            };
+            if (picker) {
+                picker.value = currentRound || orderedRounds[0];
+                picker.addEventListener('change',renderDraws);
+            }
+            renderDraws();
         });
         // Reparação histórica: apenas ranking_historico_publico; não toca config/estado nem perfis.
         (async()=>{
