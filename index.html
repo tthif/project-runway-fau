@@ -4558,7 +4558,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 ${isAdmin ? `<section class="rounded-xl border border-fashion-gold/40 bg-fashion-900 p-4 space-y-3" aria-label="Ranking acumulado privado">
                     <div><span class="text-[10px] uppercase tracking-widest text-fashion-gold">EXCLUSIVO DO ADM · ACUMULADO DA TEMPORADA</span>
                     <h3 class="font-cinzel text-xl text-white">Ranking Geral Acumulado</h3>
-                    <p class="text-xs text-gray-400 mt-1">Soma das médias de cada rodada. Atualiza conforme novas avaliações entram. O Track Record segue a ordem do ranking da última Week.</p></div>
+                    <p class="text-xs text-gray-400 mt-1">Soma das notas válidas de cada rodada, com o modo de pontuação e as penalidades registrados.</p></div>
                     <div id="fauAdminCumulativeRanking" class="overflow-x-auto"><p class="text-xs text-gray-400 py-4">Calculando acumulado...</p></div>
                 </section>` : ''}
                 <div id="trackRecordTableContainer" class="bg-fashion-900 border border-fashion-700 p-4 rounded-lg overflow-x-auto text-xs font-mono">
@@ -4866,17 +4866,14 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             return { uid: s.id, ate: s.ate, ppe: Number(ppe), rounds: sObj.rounds, out: s.out };
         });
 
-        // Ranking separado e privado: soma a média de cada rodada, sem recalcular
-        // a partir da média geral (P.P.E.) e sem afetar a ordem do Track Record.
         const cumulativeSlot = document.getElementById('fauAdminCumulativeRanking');
         if (isAdmin && cumulativeSlot) {
-            const cumulativeRows = rowsData.map(row => {
-                const entries = Object.values(row.rounds).filter(x => Number.isFinite(x?.avg));
-                return {...row, cumulative: entries.reduce((sum, x) => sum + x.avg, 0), roundsCount: entries.length};
-            }).sort((a,b) => b.cumulative-a.cumulative || String(a.ate||'').localeCompare(String(b.ate||''),'pt-BR'));
-            cumulativeSlot.innerHTML = `<table class="w-full text-left text-xs border-collapse">
-                <thead><tr class="border-b border-fashion-700 text-fashion-gold text-[10px] uppercase tracking-wide"><th class="p-3">#</th><th class="p-3">Designer</th><th class="p-3 text-center">Rodadas</th><th class="p-3 text-right">Total somado</th></tr></thead>
-                <tbody>${cumulativeRows.map((row,index)=>`<tr class="border-b border-fashion-800 ${row.out?'opacity-60':''}"><td class="p-3 text-fashion-gold font-bold tabular-nums">${index+1}</td><td class="p-3 text-white font-medium">${esc(row.ate||'Designer')}${row.out?' <span class="text-red-300 text-[10px]">OUT</span>':''}</td><td class="p-3 text-center tabular-nums">${row.roundsCount}</td><td class="p-3 text-right font-semibold text-fashion-gold tabular-nums">${row.cumulative.toFixed(2)}</td></tr>`).join('')}</tbody></table>`;
+            computeSeasonStandings({allowIncomplete:true,includeInactive:true}).then(cumulativeRows=>{
+                if(!cumulativeSlot.isConnected)return;
+                cumulativeSlot.innerHTML = `<table class="w-full text-left text-xs border-collapse">
+                    <thead><tr class="border-b border-fashion-700 text-fashion-gold text-[10px] uppercase tracking-wide"><th class="p-2">#</th><th class="p-2">Designer</th><th class="p-2 text-center whitespace-nowrap">Rodadas</th><th class="p-2 text-right">Total somado</th></tr></thead>
+                    <tbody>${cumulativeRows.map((row,index)=>`<tr class="border-b border-fashion-800 ${row.out?'opacity-60':''}"><td class="p-2 text-fashion-gold font-bold tabular-nums whitespace-nowrap">${index+1}</td><td class="p-2 text-white font-medium">${esc(row.ate||'Designer')}${row.out?' <span class="text-red-300 text-[10px]">OUT</span>':''}</td><td class="p-2 text-center tabular-nums">${row.roundsCount}</td><td class="p-2 text-right font-semibold text-fashion-gold tabular-nums">${row.tot?.toFixed(2)??'—'}</td></tr>`).join('')}</tbody></table>`;
+            }).catch(()=>{cumulativeSlot.textContent='Não foi possível calcular o acumulado. Reabra o Track Record para tentar novamente.';});
         }
 
         // The private matrix follows the same ordering as the public matrix.
@@ -7239,7 +7236,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             return [...latest.values()];
         };
 
-        const computeSeasonStandings = async ({allowIncomplete=false}={}) => {
+        const computeSeasonStandings = async ({allowIncomplete=false,includeInactive=false}={}) => {
             const [profilesSnap, evalsSnap, penaltiesSnap] = await Promise.all([
                 db.collection('perfis').where('role', '==', 'estilista').get(),
                 db.collection('avaliacoes').get(),
@@ -7307,8 +7304,9 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 fauRequireScoredSlots(activeStylists,lookSnap.docs,latestScores,round,beauty?[1,2]:[1,2,3,4],requiredJury,beauty?'Beauty':'Grande Final');
             }
             const penaltyMap=new Map(penaltiesSnap.docs.map(d=>[String(d.data().rodada||'')+'_'+String(d.data().uid||''),Number(d.data().percentual)||0]));
-            const rows = activeStylists.map(doc => {
+            const rows = (includeInactive?profilesSnap.docs:activeStylists).map(doc => {
                 let totalAccumulated = null;
+                let roundsCount = 0;
                 let currentRoundScore = null, currentRawScore = null, currentPenalty = 0;
                 const perRound = {};
                 for (const lookData of evaluationsByLook.get(doc.id)?.values()||[]) {
@@ -7319,17 +7317,18 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 for (const r in perRound) {
                     // Rodadas antigas (sem modo salvo) continuam somando, como antes.
                     const isBeautyRound = r === round && beauty;
-                    const v = !isBeautyRound && !isFinal && globalState.modos?.[r] === 'media' ? perRound[r].sum / perRound[r].n : perRound[r].sum;
+                    const useAverage = !isBeautyRound && (!isFinal || (includeInactive && r!==round)) && globalState.modos?.[r] === 'media';
+                    const v = useAverage ? perRound[r].sum / perRound[r].n : perRound[r].sum;
                     const penalty=Math.max(0,Math.min(100,penaltyMap.get(String(r)+'_'+doc.id)||0));
                     const adjusted=v*(1-penalty/100);
                     if (r === round){currentRoundScore=adjusted;currentRawScore=v;currentPenalty=penalty;}
-                    if (globalState.fase !== 'final' || r === round) totalAccumulated = (totalAccumulated??0)+adjusted;
+                    if (!isFinal || includeInactive || r === round){totalAccumulated = (totalAccumulated??0)+adjusted;roundsCount++;}
                 }
 
-                return {uid:doc.id,ate:doc.data().ate,tot:totalAccumulated===null?null:Number(totalAccumulated.toFixed(2)),rd:currentRoundScore===null?null:Number(currentRoundScore.toFixed(2)),rawRoundScore:currentRawScore===null?null:Number(currentRawScore.toFixed(2)),roundPenalty:currentPenalty,pending:pendingDesigners.has(doc.id)||currentRoundScore===null};
+                return {uid:doc.id,ate:doc.data().ate,tot:totalAccumulated===null?null:Number(totalAccumulated.toFixed(2)),rd:currentRoundScore===null?null:Number(currentRoundScore.toFixed(2)),rawRoundScore:currentRawScore===null?null:Number(currentRawScore.toFixed(2)),roundPenalty:currentPenalty,pending:pendingDesigners.has(doc.id)||currentRoundScore===null,...(includeInactive?{out:doc.data().out,roundsCount}:{})};
             });
 
-            if(isFinal)return rows.sort((a,b)=>(b.rd??-Infinity)-(a.rd??-Infinity));
+            if(isFinal&&!includeInactive)return rows.sort((a,b)=>(b.rd??-Infinity)-(a.rd??-Infinity));
             // Desempate oficial do acumulado: WIN > Ícone da Moda > HIGH > nome.
             // Os títulos são históricos e não adicionam pontos às notas.
             const [rankHistory, titleHistory] = await Promise.all([
@@ -7377,9 +7376,15 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         if(pool.length!==3||new Set(pool.map(row=>row.uid)).size!==3)throw new Error('Não foi possível identificar três indicados diferentes.');
         return pool;
     };
+    const fauUsesStandardPool=state=>state.fase==='normal'&&state.elimTipo!=='none'&&!state.naoEliminatoria&&!state.semEliminacao&&
+        !['w01_first_garment','theme_traitors','theme_tarantino','theme_plaid_bay','theme_rest_in_style'].includes(state.themeId);
+    const fauPoolQualificationLabel=qualification=>({
+        'weekly-bottom':'BOTTOM da rodada',accumulated:'Menor acumulado elegível'
+    })[qualification]||'';
+    const fauHasRecordedPool=(state,history)=>!!(state.urna||state.salvationBallotVersion||history?.eliminationPool?.length);
     const fauResolveStandardPool = async () => {
         if (!isAdmin) throw new Error('Apenas o ADM pode confirmar os indicados.');
-        if (['theme_traitors','theme_tarantino','theme_plaid_bay','theme_rest_in_style'].includes(globalState.themeId) || globalState.fase !== 'normal' || globalState.elimTipo === 'none' || globalState.naoEliminatoria) throw new Error('Esta rodada exige a mecânica específica do desafio.');
+        if (!fauUsesStandardPool(globalState)) throw new Error('Esta rodada exige a mecânica específica do desafio.');
         return fauStandardPoolFromStandings(await computeSeasonStandings());
     };
     // 7. THE ELIMINATION POOL — voto secreto e definitivo
@@ -9131,7 +9136,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         const writeResultAudit=(tx,ref,context,action,details)=>{
           tx.set(ref,{action,details,round:context.round,actor:context.actor,actorName:context.actorName||'Produção',at:firebase.firestore.FieldValue.serverTimestamp()});
         };
-        const prepareRoundRanking=async(state,standings)=>{
+        const prepareRoundRanking=async(state,standings,publicHistory)=>{
             standings=[...standings].sort(fauCompareWeeklyStandings);
             if(state.themeId==='theme_plaid_bay' && await restaState()) throw new Error('Ranking já publicado: não recalcule a classificação durante ou depois do Resta Um.');
             const count = standings.length;
@@ -9209,7 +9214,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 }
             }
 
-            if(Array.isArray(state.berlinda)&&state.berlinda.length)delete stateUpdate.berlinda;
+            if(Array.isArray(state.berlinda)&&state.berlinda.length&&
+                (!fauUsesStandardPool(state)||fauHasRecordedPool(state,publicHistory)))delete stateUpdate.berlinda;
             const officialOrder=stateUpdate.winUid===standings[0].uid?standings:[
                 standings.find(row=>row.uid===stateUpdate.winUid),...standings.filter(row=>row.uid!==stateUpdate.winUid)
             ];
@@ -9512,7 +9518,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
           const published=officialRanking(history,publicSaved.data());
           if(published&&(history.resultsComplete===true||state.rankingLiberado===true))throw new Error('O ranking desta Week já foi publicado.');
           const standings=(await computeSeasonStandings()).sort((a,b)=>b.rd-a.rd);
-          const planned=published?null:await prepareRoundRanking(state,standings);
+          const planned=published?null:await prepareRoundRanking(state,standings,publicSaved.data());
           const ranking=published?{rodada:state.rodada,rows:history.rows,classificationSlots:history.classificationSlots}:planned.ranking;
           const {rows}=ranking;
           const winner=planned?rows[0]:rows.find(row=>/^WIN(?:NER)?(?:\b|\s|\()/i.test(row.status||''));
@@ -9907,6 +9913,10 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             // Ao abrir a urna, formar e publicar os indicados oficiais diretamente das notas
             // da rodada, sem exigir a publicação prévia do ranking completo.
             let poolToOpen = Array.isArray(globalState.berlinda) ? globalState.berlinda : [];
+            if(opening&&fauUsesStandardPool(context.state)&&!context.state.salvationBallotVersion){
+                const history=fauSalvationPoolReady(context.state.themeId,poolToOpen)?(await context.publicHistory.get()).data():null;
+                if(!fauHasRecordedPool(context.state,history))poolToOpen=await fauResolveStandardPool();
+            }
             if (!globalState.urna && globalState.themeId==='theme_tarantino') {
                 const twist=(await db.doc(`tarantino_double_kill/${globalState.rodada}`).get()).data();
                 if(twist?.phase!=='duel_ready'||!Array.isArray(twist.duel)||twist.duel.length!==2||new Set(twist.duel.map(x=>x.uid)).size!==2) throw new Error('Confirme os dois indicados do First Kill.');
@@ -9921,7 +9931,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             }
             if (!globalState.urna && !fauSalvationPoolReady(globalState.themeId,poolToOpen))
                 throw new Error('O Elimination Pool precisa ter indicados oficiais para abrir a votação.');
-            if (!productionConfirm(globalState.urna ? 'Encerrar votação agora?' : `ABRIR a urna e mostrar estes indicados oficiais na The Voting Room?\n\n${poolToOpen.map(x=>x.ate).join(' • ')}`)) return;
+            if (!productionConfirm(globalState.urna ? 'Encerrar votação agora?' : `ABRIR a urna e mostrar estes indicados oficiais na The Voting Room?\n\n${poolToOpen.map(({ate,qualification})=>[ate,fauPoolQualificationLabel(qualification)].filter(Boolean).join(' · ')).join('\n')}`)) return;
             const auditRef=db.collection('auditoria_producao').doc();
             await db.runTransaction(async tx=>{
                 const state=await readResultState(tx,context);
@@ -11094,21 +11104,30 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const evaluated=new Map();
             snap.docs.forEach(doc=>{const d=doc.data();if(!d.alvo||!fauValidCriteria(d.nota))return;const key=String(d.alvo);evaluated.set(key,(evaluated.get(key)||new Set()).add(String(d.jurado||d.judgeUid||doc.id)));});
             const fmt=n=>Number(n).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
-            const isSpecial=['theme_traitors','theme_tarantino','theme_plaid_bay'].includes(globalState.themeId)||globalState.fase!=='normal';
+            const isSpecial=['theme_traitors','theme_tarantino','theme_plaid_bay','theme_rest_in_style'].includes(globalState.themeId)||globalState.fase!=='normal';
             const noPool=globalState.elimTipo==='none'||globalState.naoEliminatoria||globalState.semEliminacao;
             const bottom=standings.slice(-2);
             const win=standings[0];
             const accum=[...standings].sort((a,b)=>a.tot-b.tot||a.rd-b.rd).find(x=>x.uid!==win?.uid&&!bottom.some(y=>y.uid===x.uid));
-            const pool=noPool?[]:[...bottom,...(accum?[accum]:[])];
-            const reasons=new Map(bottom.map(x=>[x.uid,'BOTTOM · rodada']));if(accum)reasons.set(accum.uid,'Pior acumulado elegível');
+            const recordedPool=globalState.berlinda;
+            const poolReady=fauSalvationPoolReady(globalState.themeId,recordedPool);
+            const standard=fauUsesStandardPool(globalState);
+            const history=standard&&poolReady&&!fauHasRecordedPool(globalState)?(await db.collection('ranking_historico_publico').doc(round).get()).data():null;
+            const officialPool=poolReady&&(!standard||fauHasRecordedPool(globalState,history))?recordedPool:null;
+            const pool=noPool?[]:(officialPool||(standard?fauStandardPoolFromStandings(standings):[
+                ...bottom.map(x=>({...x,qualification:'weekly-bottom'})),...(accum?[{...accum,qualification:'accumulated'}]:[])
+            ]));
             const allJudges=new Set();snap.docs.forEach(d=>{const a=d.data();if(Array.isArray(a.nota)&&a.nota.length===5)allJudges.add(String(a.jurado||a.judgeUid||d.id));});
             const count=standings.filter(x=>(evaluated.get(String(x.uid))?.size||0)>0).length;
-            const rows=pool.map(x=>`<div class="flex items-center justify-between gap-3 border border-fashion-700 rounded-lg p-3 bg-fashion-900"><div><strong class="text-white">${esc(x.ate||x.uid)}</strong><p class="text-xs text-fashion-gold">${esc(reasons.get(x.uid))}</p><p class="text-xs text-gray-400">${evaluated.get(String(x.uid))?.size||0} avaliação(ões) válida(s) · rodada ${fmt(x.rd)} · acumulado ${fmt(x.tot)}</p></div></div>`).join('');
+            const byUid=new Map(standings.map(row=>[row.uid,row]));
+            const rows=pool.map(x=>{
+                const score=byUid.get(x.uid);
+                return `<div class="flex items-center justify-between gap-3 border border-fashion-700 rounded-lg p-3 bg-fashion-900"><div><strong class="text-white">${esc(x.ate||x.uid)}</strong><p class="text-xs text-fashion-gold">${fauPoolQualificationLabel(x.qualification)}</p>${score?`<p class="text-xs text-gray-400">${evaluated.get(String(x.uid))?.size||0} avaliação(ões) válida(s) · rodada ${fmt(score.rd)} · acumulado ${fmt(score.tot)}</p>`:''}</div></div>`;
+            }).join('');
             if(requestSeq!==fauPreviewSequence)return;
-            const poolHome=$('#fauPoolPreviewHome');poolHome.classList.remove('hidden');poolHome.innerHTML=`<section class="rounded-xl border border-fashion-gold/50 bg-fashion-950 p-5 space-y-4"><div><p class="text-xs tracking-widest text-fashion-gold">CONSULTA PRIVADA · ADM</p><h3 class="font-cinzel text-2xl text-white">Prévia do Elimination Pool</h3><p class="text-sm text-gray-300">Calculada com as notas salvas até agora. ${count} de ${standings.length} Designers possuem avaliações válidas. Não exige que todos os jurados tenham votado.</p></div>${isSpecial?'<p class="text-amber-200 text-sm">Esta rodada possui uma dinâmica especial: a lista abaixo é apenas uma simulação da regra tradicional, não o Pool oficial do twist.</p>':''}${noPool?'<p class="text-gray-300">Rodada sem eliminação: não há Elimination Pool.</p>':rows||'<p class="text-gray-400">Ainda não há Designers suficientes para formar a prévia.</p>'}<p class="text-xs text-gray-400">As posições podem mudar a cada nova avaliação. Nenhum resultado é publicado, nenhuma votação é aberta e o Elimination Pool oficial permanece inalterado.</p><button id="btnRefreshPoolPreview" class="border border-fashion-gold text-fashion-gold rounded-lg px-4 py-2 text-sm">Atualizar prévia</button></section>`;
+            const poolHome=$('#fauPoolPreviewHome');poolHome.classList.remove('hidden');poolHome.innerHTML=`<section class="rounded-xl border border-fashion-gold/50 bg-fashion-950 p-5 space-y-4"><div><p class="text-xs tracking-widest text-fashion-gold">CONSULTA PRIVADA · ADM</p><h3 class="font-cinzel text-2xl text-white">Prévia do Elimination Pool</h3><p class="text-sm text-gray-300">Calculada com as notas salvas até agora. ${count} de ${standings.length} Designers possuem avaliações válidas. Não exige que todos os jurados tenham votado.</p></div>${officialPool?'<p class="text-sm text-fashion-gold">Indicados já registrados para a rodada.</p>':isSpecial?'<p class="text-amber-200 text-sm">Esta rodada possui uma dinâmica especial. A lista abaixo simula a regra tradicional.</p>':''}${noPool?'<p class="text-gray-300">Rodada sem eliminação: não há Elimination Pool.</p>':rows||'<p class="text-gray-400">Ainda não há Designers suficientes para formar a prévia.</p>'}<p class="text-xs text-gray-400">As posições podem mudar a cada nova avaliação. Nenhum resultado é publicado, nenhuma votação é aberta e o Elimination Pool oficial permanece inalterado.</p><button id="btnRefreshPoolPreview" class="border border-fashion-gold text-fashion-gold rounded-lg px-4 py-2 text-sm">Atualizar prévia</button></section>`;
             // Simulação de acesso: apenas renderização local, sem leitura ou gravação de votos.
-            const officialPool=Array.isArray(globalState.berlinda)&&globalState.berlinda.length===(globalState.themeId==='theme_tarantino'?2:3)?globalState.berlinda:null;
-            const displayPool=officialPool||pool;
+            const displayPool=pool;
             const photoMap=displayPool.length?await fauPortraitDirectory():new Map();
             if(requestSeq!==fauPreviewSequence)return;
             const previewHost=document.createElement('section');
@@ -11148,7 +11167,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const [history,publicHistory]=await Promise.all([context.history.get(),context.publicHistory.get()]);
             if(officialRanking(history.data(),publicHistory.data()))throw new Error('O ranking desta Week já foi publicado.');
             const standings=(await computeSeasonStandings()).sort((a,b)=>b.rd-a.rd);
-            const {ranking,stateUpdate,drafts}=await prepareRoundRanking(context.state,standings);
+            const {ranking,stateUpdate,drafts}=await prepareRoundRanking(context.state,standings,publicHistory.data());
             const output=$('#adminOutput');
             output.innerHTML='<p class="text-fashion-gold font-bold">🔒 Prévia preparada. Nenhum resultado foi divulgado.</p>'+printTable(standings);
             if(!productionConfirm('PUBLICAÇÃO OFICIAL: liberar ranking, WIN e Elimination Pool aos perfis autorizados? Revise antes de confirmar.'))return;
