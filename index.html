@@ -5829,6 +5829,18 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         });
     };
     const fauCritiqueKey = (round,juror,maison) => `${round}_${juror}_${encodeURIComponent(maison)}`;
+    const fauTraitorsEvaluationCritiques = async round => {
+        const snap=await db.collection('avaliacoes').where('rodada','==',round).get();
+        const entries=new Map();
+        for(const doc of snap.docs){
+            const row=doc.data(),text=String(row.comentAdmin||'').trim();
+            if(!row.jurado||!row.alvoAte||!text)continue;
+            const id=fauCritiqueKey(round,row.jurado,row.alvoAte);
+            if((entries.get(id)?.updatedAt||0)>Number(row.t||0))continue;
+            entries.set(id,{round:String(round),juror:row.jurado,jurorNome:row.juradoNome,maison:row.alvoAte,text,received:true,source:'site',updatedAt:Number(row.t||0)});
+        }
+        return entries;
+    };
     const fauCritiqueJuryMount = async () => {
         const root=document.getElementById('fauCritiqueJury');if(!root||!(currentUser?.role==='jurado'||isAdmin))return;
         try{
@@ -5882,7 +5894,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
     const fauCritiqueAdminMount = async () => {
         const root=document.getElementById('fauCritiqueAdmin');if(!root||!isAdmin)return;
         try{
-            const round=String(globalState.rodada||'');const targets=await fauCritiqueTargets();if(!root.isConnected)return;
+            const round=String(globalState.rodada||''),traitors=globalState.themeId==='theme_traitors';
+            const targets=traitors?[]:await fauCritiqueTargets();if(!root.isConnected)return;
             const profiles=await db.collection('perfis').where('role','==','jurado').get();
             const jurors=profiles.docs.filter(d=>!d.data().disabled).map(d=>({uid:d.id,name:d.data().nomeJurado||d.data().nome||d.data().name||d.data().ate||'Jurado',photo:d.data().fotoElenco||''}));
             // A direção também integra a bancada, usando a própria conta e UID.
@@ -5890,22 +5903,26 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 jurors.push({uid:currentUser.uid,name:currentUser.nomeJurado||currentUser.ate||'FAU · Direção',photo:currentUser.fotoElenco||''});
             }
             jurors.sort((a,b)=>a.name.localeCompare(b.name,'pt-BR',{sensitivity:'base'}));
-            const all=await db.collection('criticas_solicitadas').where('round','==',round).get();
-            const found=new Map(all.docs.map(d=>[d.id,d.data()]));
+            const [all,direct]=await Promise.all([
+                db.collection('criticas_solicitadas').where('round','==',round).get(),
+                traitors?fauTraitorsEvaluationCritiques(globalState.rodada):new Map()
+            ]);
+            const found=new Map([...direct,...all.docs.map(d=>[d.id,d.data()])]);
             // ADM: preserve visibility of previously submitted critiques even if the call,
             // current ranking, juror account or designer eligibility changed.
-            const archived=all.docs.filter(d=>String(d.data().text||'').trim()||d.data().received);
-            const archivedHtml=archived.length?`<details open class="bg-fashion-950 border border-fashion-gold/40 rounded-xl p-4"><summary class="cursor-pointer text-sm font-bold text-fashion-gold">Arquivo de críticas recebidas (${archived.length}) · ${esc(round)}</summary><div class="mt-3 space-y-3">${archived.map(doc=>{const d=doc.data();return `<article class="border-t border-fashion-700 pt-3"><p class="text-xs text-fashion-gold font-semibold">${esc(d.jurorNome||d.juror||'Jurado')} · ${esc(d.maison||'Designer')}</p><p class="text-xs text-gray-400">${d.received?'Recebida':'Rascunho'} · ${esc(d.source||'site')}</p><p class="text-sm text-gray-200 whitespace-pre-wrap mt-2">${esc(d.text||'Sem texto registrado')}</p></article>`}).join('')}</div></details>`:'<p class="text-xs text-gray-400">Nenhuma crítica recebida encontrada nesta rodada no Firebase.</p>';
+            const archived=[...found.values()].filter(d=>String(d.text||'').trim()||d.received);
+            const archivedHtml=archived.length?`<details open class="bg-fashion-950 border border-fashion-gold/40 rounded-xl p-4"><summary class="cursor-pointer text-sm font-bold text-fashion-gold">Arquivo de críticas recebidas (${archived.length}) · ${esc(round)}</summary><div class="mt-3 space-y-3">${archived.map(d=>{return `<article class="border-t border-fashion-700 pt-3"><p class="text-xs text-fashion-gold font-semibold">${esc(d.jurorNome||d.juror||'Jurado')} · ${esc(d.maison||'Designer')}</p><p class="text-xs text-gray-400">${d.received?'Recebida':'Rascunho'} · ${esc(d.source||'site')}</p><p class="text-sm text-gray-200 whitespace-pre-wrap mt-2">${esc(d.text||'Sem texto registrado')}</p></article>`}).join('')}</div></details>`:'<p class="text-xs text-gray-400">Nenhuma crítica recebida encontrada nesta rodada no Firebase.</p>';
             if(!root.isConnected)return;
             const tasks=jurors.flatMap(j=>targets.map(t=>({j,t,id:fauCritiqueKey(round,j.uid,t.ate)})));
             const received=tasks.filter(x=>found.get(x.id)?.received).length;
-            root.innerHTML=archivedHtml+`<div class="flex flex-wrap justify-between gap-2 items-center"><strong class="text-fashion-gold">${received}/${tasks.length} críticas recebidas</strong><button id="fauCritiqueCopy" class="border border-fashion-gold/50 rounded px-3 py-2 text-xs">📋 Copiar pendências</button></div><div class="h-2 bg-fashion-950 rounded-full overflow-hidden"><div class="h-full bg-fashion-gold" style="width:${tasks.length?received/tasks.length*100:0}%"></div></div><p class="text-[11px] text-gray-400">${tasks.length-received} pendentes · ${targets.length} Designer(s) convocadas · ${jurors.length} jurado(s)</p>${jurors.map(j=>{const own=tasks.filter(x=>x.j.uid===j.uid);return `<details class="bg-fashion-950 border border-fashion-700 rounded p-3" ${own.some(x=>!found.get(x.id)?.received)?'open':''}><summary class="cursor-pointer font-semibold text-sm"><span class="inline-flex items-center gap-2">${j.photo?`<img src="${esc(j.photo)}" alt="" class="fau-admin-cast-thumb" style="width:36px;height:42px;object-fit:cover">`:''}<span>${esc(j.name)}</span></span> · ${own.filter(x=>found.get(x.id)?.received).length}/${own.length}</summary><div class="mt-3 space-y-2">${own.map(x=>{const d=found.get(x.id)||{};return `<div class="flex flex-wrap justify-between items-center gap-2 border-t border-fashion-700 pt-2"><div class="text-xs"><strong>${esc(x.t.ate)}</strong> <span class="text-gray-400"></span><p class="text-[11px] ${d.received?'text-green-300':'text-amber-300'}">${d.received?(d.source==='whatsapp'?'✓ Áudio pelo WhatsApp':'✓ Texto enviado no site'):'○ Pendente'}</p>${d.text?`<p class="text-gray-300 mt-1 max-w-xl">${esc(d.text)}</p>`:''}</div><button data-critique-transcribe="${esc(x.id)}" class="border border-fashion-700 rounded px-3 py-2 text-xs">📝 ${d.text?'Editar texto':'Registrar texto'}</button><button data-critique-audio="${esc(x.id)}" data-critique-juror="${esc(j.uid)}" data-critique-name="${esc(j.name)}" data-critique-maison="${esc(x.t.ate)}" class="border border-fashion-gold/40 rounded px-3 py-2 text-xs">${d.source==='whatsapp'?'↩ Desfazer áudio':'🎙️ Recebi áudio'}</button></div>`}).join('')}</div></details>`}).join('')}<button id="fauCritiqueRefresh" class="border border-fashion-700 rounded px-3 py-2 text-xs">↻ Atualizar lista</button>`;
+            root.innerHTML=archivedHtml+(traitors?`<p class="text-sm text-gray-300">${archived.length} crítica(s) recebida(s). Os jurados escrevem junto das notas.</p>`:`<div class="flex flex-wrap justify-between gap-2 items-center"><strong class="text-fashion-gold">${received}/${tasks.length} críticas recebidas</strong><button id="fauCritiqueCopy" class="border border-fashion-gold/50 rounded px-3 py-2 text-xs">📋 Copiar pendências</button></div><div class="h-2 bg-fashion-950 rounded-full overflow-hidden"><div class="h-full bg-fashion-gold" style="width:${tasks.length?received/tasks.length*100:0}%"></div></div><p class="text-[11px] text-gray-400">${tasks.length-received} pendentes · ${targets.length} Designer(s) convocadas · ${jurors.length} jurado(s)</p>${jurors.map(j=>{const own=tasks.filter(x=>x.j.uid===j.uid);return `<details class="bg-fashion-950 border border-fashion-700 rounded p-3" ${own.some(x=>!found.get(x.id)?.received)?'open':''}><summary class="cursor-pointer font-semibold text-sm"><span class="inline-flex items-center gap-2">${j.photo?`<img src="${esc(j.photo)}" alt="" class="fau-admin-cast-thumb" style="width:36px;height:42px;object-fit:cover">`:''}<span>${esc(j.name)}</span></span> · ${own.filter(x=>found.get(x.id)?.received).length}/${own.length}</summary><div class="mt-3 space-y-2">${own.map(x=>{const d=found.get(x.id)||{};return `<div class="flex flex-wrap justify-between items-center gap-2 border-t border-fashion-700 pt-2"><div class="text-xs"><strong>${esc(x.t.ate)}</strong> <span class="text-gray-400"></span><p class="text-[11px] ${d.received?'text-green-300':'text-amber-300'}">${d.received?(d.source==='whatsapp'?'✓ Áudio pelo WhatsApp':'✓ Texto enviado no site'):'○ Pendente'}</p>${d.text?`<p class="text-gray-300 mt-1 max-w-xl">${esc(d.text)}</p>`:''}</div><button data-critique-transcribe="${esc(x.id)}" class="border border-fashion-700 rounded px-3 py-2 text-xs">📝 ${d.text?'Editar texto':'Registrar texto'}</button><button data-critique-audio="${esc(x.id)}" data-critique-juror="${esc(j.uid)}" data-critique-name="${esc(j.name)}" data-critique-maison="${esc(x.t.ate)}" class="border border-fashion-gold/40 rounded px-3 py-2 text-xs">${d.source==='whatsapp'?'↩ Desfazer áudio':'🎙️ Recebi áudio'}</button></div>`}).join('')}</div></details>`}).join('')}`)+`<button id="fauCritiqueRefresh" class="border border-fashion-700 rounded px-3 py-2 text-xs">↻ Atualizar lista</button>`;
             const publicSnap=await fauPublicCritiquesRef(round).get();
             const publishStatus=document.getElementById('fauCritiquePublishStatus');
             if(publishStatus)publishStatus.textContent=publicSnap.data()?.published?`✓ ${publicSnap.data()?.entries?.length||0} críticas escritas publicadas. Alterações posteriores exigem republicação.`:'Críticas ainda não publicadas. Áudios sem transcrição permanecem privados.';
             const publishBtn=document.getElementById('fauCritiquePublish');
             if(publishBtn)publishBtn.onclick=safeExec(async()=>{
-                const entries=tasks.map(x=>{const d=found.get(x.id)||{};return d.received&&String(d.text||'').trim()?{maison:x.t.ate,reason:'',jurorNome:x.j.name,text:String(d.text).trim()}:null;}).filter(Boolean);
+                const entries=traitors?archived.filter(d=>d.received&&String(d.text||'').trim()).map(d=>({maison:d.maison,reason:'',jurorNome:d.jurorNome||'Jurado',text:String(d.text).trim()})):
+                    tasks.map(x=>{const d=found.get(x.id)||{};return d.received&&String(d.text||'').trim()?{maison:x.t.ate,reason:'',jurorNome:x.j.name,text:String(d.text).trim()}:null;}).filter(Boolean);
                 if(!entries.length)throw new Error('Nenhuma crítica com texto foi recebida para publicar.');
                 if(!confirm(`Publicar ${entries.length} crítica(s) com texto para os participantes? Áudios sem transcrição não serão incluídos.`))return;
                 await fauPublicCritiquesRef(round).set({round,published:true,entries,publishedBy:currentUser.uid,publishedAt:firebase.firestore.FieldValue.serverTimestamp()});
@@ -5918,7 +5935,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 showToast('Críticas ocultadas.');await fauCritiqueAdminMount();
             });
             root.querySelector('#fauCritiqueRefresh').onclick=()=>fauCritiqueAdminMount();
-            root.querySelector('#fauCritiqueCopy').onclick=()=>{const missing=tasks.filter(x=>!found.get(x.id)?.received);navigator.clipboard.writeText(missing.map(x=>`${x.j.name}: ${x.t.ate}`).join('\n')||'Nenhuma crítica pendente').then(()=>showToast('Pendências copiadas.'));};
+            const copyBtn=root.querySelector('#fauCritiqueCopy');
+            if(copyBtn)copyBtn.onclick=()=>{const missing=tasks.filter(x=>!found.get(x.id)?.received);navigator.clipboard.writeText(missing.map(x=>`${x.j.name}: ${x.t.ate}`).join('\n')||'Nenhuma crítica pendente').then(()=>showToast('Pendências copiadas.'));};
             root.querySelectorAll('[data-critique-transcribe]').forEach(b=>b.onclick=safeExec(async()=>{
                 const id=b.dataset.critiqueTranscribe,old=found.get(id)||{};
                 const value=prompt('Texto da crítica (ou transcrição do áudio). Deixe em branco para cancelar:',old.text||'');
@@ -5958,6 +5976,18 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         const element=fauSeductionElementText(look);
         return element ? `${element}\n\n` : '';
     };
+    const fauTraitorsFactionName = value => value==='Faithful'?'FAITHFUL':value==='Traitor'?'TRAITOR':'';
+    const fauReadTraitorsFaction = async (round,uid) => {
+        if(!round||!uid)return '';
+        try{
+            const draw=(await db.doc(`sorteios/${round}_${uid}`).get()).data();
+            return draw?.themeId==='theme_traitors'&&(!draw.uid||draw.uid===uid)&&
+                (!draw.rodada||String(draw.rodada)===String(round))?fauTraitorsFactionName(draw.value):'';
+        }catch(error){
+            if(error.code!=='permission-denied')console.warn('[The Traitors] Facção indisponível:',error.code||error.message);
+            return '';
+        }
+    };
 
         const creativeDossier = (look,showTwist=true) => {
         const theme=SEASON_THEMES[look.themeId] || getTheme();
@@ -5992,6 +6022,9 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         const juryLiveName = look => juryNamesByUid.get(String(look.uid)) || look.ate || 'Designer';
         const sortJuryLooks = items => [...items].sort((a,b)=>(beautyJury?(Number(a.slot||1)-Number(b.slot||1)):0) || juryLiveName(a).localeCompare(juryLiveName(b),'pt-BR',{sensitivity:'base',numeric:true}) || (Number(a.slot)||0)-(Number(b.slot)||0) || String(a.id).localeCompare(String(b.id)));
         const beautyJury = globalState.themeId==='theme_beauty_eye';
+        const traitorsJury = globalState.themeId==='theme_traitors';
+        const privateFactions=new Map();
+        let revealedFactions=new Map();
         let beautyJuryState=beautyJury?(await beautyRef().get()).data()||{}:{};
         let beautyJuryPairings=new Map();
         let beautyPhase=beautyJuryState.phase||'first';
@@ -6003,6 +6036,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         const scoresClosed = () => !juryStageOpen() || !!globalState.notasEncerradas;
         const juryStatus = () => !globalState.rodada || !globalState.themeId ? 'Aguardando a abertura da rodada' : !juryStageOpen() ? 'Aguardando a liberação das avaliações' : globalState.notasEncerradas ? 'Notas encerradas · somente consulta' : 'Notas abertas · você pode editar as avaliações salvas';
         const draftScores = new Map();
+        const draftComments = new Map();
         let savingAll=false;
 
         renderView(`
@@ -6034,7 +6068,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                     <div id="juryMatrixGrid" class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-3 text-xs"></div>
                 </div>
 
-                ${globalState.criticasAbertas && !globalState.criticasEncerradas ? `<div class="rounded-xl border border-fashion-gold/50 bg-fashion-900 p-4 space-y-2"><p class="text-[10px] tracking-widest text-fashion-gold">ETAPA ATUAL · CRÍTICAS ABERTAS</p><h3 class="font-cinzel text-xl">The Critique Call</h3><p class="text-xs text-gray-300">As notas estão encerradas. Escreva suas críticas abaixo, sem revelar as classificações.</p><a href="#fauCritiqueJury" class="inline-block rounded bg-fashion-gold px-4 py-3 text-black text-xs font-bold">IR PARA AS CRÍTICAS ↓</a></div>` : ''}
+                ${!traitorsJury && globalState.criticasAbertas && !globalState.criticasEncerradas ? `<div class="rounded-xl border border-fashion-gold/50 bg-fashion-900 p-4 space-y-2"><p class="text-[10px] tracking-widest text-fashion-gold">ETAPA ATUAL · CRÍTICAS ABERTAS</p><h3 class="font-cinzel text-xl">The Critique Call</h3><p class="text-xs text-gray-300">As notas estão encerradas. Escreva suas críticas abaixo, sem revelar as classificações.</p><a href="#fauCritiqueJury" class="inline-block rounded bg-fashion-gold px-4 py-3 text-black text-xs font-bold">IR PARA AS CRÍTICAS ↓</a></div>` : ''}
                 ${beautyJury&&beautyFirstOpen()?`<section class="rounded-xl border border-fashion-gold/40 p-4 text-sm text-gray-300"><strong class="text-fashion-gold">Julgamento privado · ${beautySecondOpen()?'Duas criações por Designer':'Avaliação das criações'}</strong><p class="mt-2">${beautySecondOpen()?'Avalie as novas criações e revise as notas anteriores se desejar.':'Avalie as criações disponíveis na bancada.'} A passarela continua sob controle da produção.</p></section>`:''}
                 <section id="fauCritiqueJury" class="scroll-mt-24"></section>
                 ${globalState.notasEncerradas ? `<details id="fauClosedScoreDetails" class="rounded-xl border border-fashion-700 bg-fashion-900 p-4"><summary class="cursor-pointer text-fashion-gold font-semibold text-sm py-2">CONSULTAR NOTAS ENCERRADAS · Exibir avaliações</summary><div class="mt-4 space-y-5">` : ''}
@@ -6197,7 +6231,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 const original=sourceUid?looks.find(l=>Number(l.slot||1)===1&&l.uid===sourceUid):null;
                 const ev = evaluations[look.id] || {};
                 const scores = draftScores.get(look.id) || ev.nota || [5.0, 5.0, 5.0, 5.0, 5.0];
-                const commentAdmin = ev.comentAdmin || '';
+                const commentAdmin = draftComments.get(look.id) ?? ev.comentAdmin ?? '';
+                const faction=revealedFactions.get(look.uid)||privateFactions.get(look.uid);
 
                 return `
                     ${sectionStart?`<section data-jury-section="${secondVision?2:1}" class="col-span-full border-b border-fashion-gold/40 py-4"><h3 class="font-cinzel text-fashion-gold text-lg">${beautySecondOpen()?(secondVision?"02 · ANOTHER POINT OF VIEW":"01 · MY VISION"):"CRIAÇÕES"}</h3>${beautySecondOpen()?`<p class="text-xs text-gray-400 mt-1">${secondVision?"Releituras dos conceitos recebidos":"Criações originais"}</p>`:""}</section>`:""}<div class="fau-jury-card bg-fashion-900 border border-fashion-700 rounded-lg p-6 space-y-6" data-look="${look.id}">
@@ -6228,6 +6263,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                                     </div>
                                   </section>`;
                                 })() : `${secondVision&&original?`<div class="fau-jury-compare"><div class="fau-jury-compare-tabs" role="group" aria-label="Modo de visualização"><button type="button" data-action="jury-compare" data-mode="second" aria-pressed="true">ANOTHER POINT OF VIEW</button><button type="button" data-action="jury-compare" data-mode="both" aria-pressed="false">COMPARE</button></div><div class="fau-jury-compare-grid" data-mode="second">${[original,look].map((item,i)=>`<figure data-vision="${i?"second":"original"}"><figcaption>${i?"ANOTHER POINT OF VIEW":"MY VISION"}</figcaption><button type="button" data-action="jury-enlarge" data-src="${esc(item.url)}" aria-label="Ampliar ${esc(item.titulo||"look")}"><img src="${esc(item.url)}" alt="${esc(item.titulo||"Look")}" loading="lazy"></button><strong>${esc(item.titulo||"Sem título")}</strong><small>${esc(i||isAdmin||globalState.liberado?juryLiveName(item):'Criação original')}</small></figure>`).join("")}</div></div>`:`<img src="${esc(look.url)}" class="fau-jury-look-photo w-full img-look rounded border border-fashion-700 shadow-lg" loading="lazy">`}
+                                    ${traitorsJury?`<p data-jury-envelope class="rounded border border-fashion-gold/40 bg-fashion-950 px-3 py-2 text-sm font-semibold text-fashion-gold">${faction||'Facção ainda não disponível'}</p>`:''}
                                     ${fauIsSeductionLook(look)?`<p data-jury-envelope class="rounded border border-fashion-gold/40 bg-fashion-950 px-3 py-2 text-sm font-semibold text-fashion-gold">${esc(fauSeductionElementText(look) || 'Elemento não localizado')}</p>`:''}
                                     ${creativeDossier(look,!fauIsSeductionLook(look))}${secondVision&&!original?`<p class="font-cinzel text-fashion-gold text-sm">${esc(look.titulo||"Sem título")}</p>`:""}<details class="fau-jury-dossier bg-fashion-950 rounded border border-fashion-700"><summary class="flex items-center justify-between gap-2 p-3 cursor-pointer text-fashion-gold text-xs font-semibold"><span>${secondVision?('LER CONCEITO ORIGINAL RECEBIDO'+(original?' · '+esc(original.titulo||'')+' — '+esc(juryLiveName(original)):'')):`LER CONCEITO · ${esc(look.titulo || 'Sem título')}`}</span><span aria-hidden="true">⌄</span></summary><p class="text-xs text-gray-300 leading-relaxed whitespace-pre-wrap px-3 pb-3">${esc(look.mem)}</p></details>`}
                             </div>
@@ -6255,6 +6291,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
 
 
 
+                                ${traitorsJury?`<label class="block text-sm text-fashion-gold">Crítica para a produção <span class="text-xs text-gray-400">· opcional</span><textarea data-jury-comment="${esc(look.id)}" rows="3" maxlength="1500" ${scoresClosed()?'readonly':''} class="mt-2 block w-full rounded border border-fashion-700 bg-fashion-950 p-3 text-white">${esc(commentAdmin)}</textarea></label>`:''}
                                 <button data-action="save-evaluation" data-look="${look.id}" ${scoresClosed()?'disabled':''} class="w-full bg-fashion-gold hover:bg-fashion-gold-hover text-black font-semibold py-2.5 rounded uppercase tracking-wider transition">
                                     ${scoresClosed()?'Avaliação indisponível':ev.nota?'Atualizar avaliação':'Salvar avaliação'}
                                 </button>
@@ -6274,6 +6311,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         };
 
         $('#mainView').oninput = e => {
+            if(e.target.dataset.juryComment)draftComments.set(e.target.dataset.juryComment,e.target.value);
             if (e.target.classList.contains('score-slider')) {
                 const lId = e.target.dataset.lookId;
                 const idx = e.target.dataset.idx;
@@ -6314,13 +6352,16 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const scores = sliders.map(s => Number(s.value));
             if(scores.length!==5||scores.some(n=>!Number.isFinite(n)||n<0||n>10))throw new Error('Confira as cinco notas (0 a 10).');
             const totalSum = Number(scores.reduce((a, b) => a + b, 0).toFixed(1));
-            const commentAdmin = $(`#commAdmin-${lookId}`) ? $(`#commAdmin-${lookId}`).value.trim() : '';
+            const commentDraft=draftComments.get(lookId);
+            const commentAdmin=String(commentDraft??evaluations[lookId]?.comentAdmin??'').trim();
+            if(traitorsJury&&commentAdmin.length>1500)throw new Error('A crítica deve ter até 1500 caracteres.');
 
             const jurorUid=currentUser.uid;
             const scoreRef=db.doc(`avaliacoes/${lookId}_${jurorUid}`);
             await db.runTransaction(async tx=>{
               const state=(await tx.get(db.doc('config/estado'))).data()||{};
               if(auth.currentUser?.uid!==jurorUid||String(state.rodada)!==String(targetLook.rodada)||state.notasEncerradas)throw new Error('A rodada mudou ou as notas foram encerradas.');
+              if(traitorsJury&&state.themeId!=='theme_traitors')throw new Error('A rodada mudou. Reabra a avaliação.');
               if(beautyJury){
                 const phase=(await tx.get(db.doc(`beauty_dinamicas/${state.rodada}`))).data();
                 if(state.themeId!=='theme_beauty_eye'||(!isAdmin&&(Number(targetLook.slot)===2?phase?.jurySecond!==true:phase?.juryFirst!==true&&phase?.jurySecond!==true)))
@@ -6336,6 +6377,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 nota: scores,
                 total: totalSum,
                 t: now(),
+                ...(traitorsJury&&(commentAdmin||evaluations[lookId]?.comentAdmin)?{comentAdmin:commentAdmin}:{}),
                 ...(beautyJury?{themeId:globalState.themeId,slot:Number(targetLook.slot||1)}:{})
               },{merge:true});
             });
@@ -6344,8 +6386,9 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 const sn = await db.doc(`avaliacoes/${lookId}_${currentUser.uid}`).get(), dv = sn.data() || {};
                 await db.doc(`avaliacoes_resumo/${sn.id}`).set({ look: dv.look ?? lookId, alvo: dv.alvo || null, ate: dv.alvoAte || '', rodada: dv.rodada || null, jurado: currentUser.uid, total: dv.total });
             } catch (e) { console.warn('[resumo]', e); }
-            evaluations[lookId]={...(evaluations[lookId]||{}),nota:scores,total:totalSum};
+            evaluations[lookId]={...(evaluations[lookId]||{}),nota:scores,total:totalSum,...(traitorsJury?{comentAdmin:commentAdmin}:{})};
             draftScores.delete(lookId);
+            if(draftComments.get(lookId)===commentDraft)draftComments.delete(lookId);
             refreshJuryUI();
         };
 
@@ -6406,10 +6449,28 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const timer=setInterval(checkGate,1000);unsubsTab.push(()=>clearInterval(timer));
             sub(beautyRef(),snap=>{beautyJuryState=snap.data()||{};beautyPhase=beautyJuryState.phase||'first';checkGate();});
         }
+        if(traitorsJury&&juryCanViewLooks())sub(db.doc(`revelacoes_traitors/${globalState.rodada}`),snap=>{
+            const data=snap.data();
+            revealedFactions=new Map(data?.published===true?(data.members||[]).map(member=>[member.uid,fauTraitorsFactionName(member.faction)]):[]);
+            refreshJuryUI();
+        });
         if(juryCanViewLooks()) sub(beautyJury&&!beautySecondOpen()?db.collection('looks').where('rodada','==',globalState.rodada).where('slot','==',1):db.collection('looks').where('rodada', '==', globalState.rodada || '-'), snap => {
             const loadedLooks=snap.docs.map(d => ({ ...d.data(), id: d.id }));
             supremeAllJuryLooks=loadedLooks;
             refreshSupremeJury();
+            if(traitorsJury){
+                const juryHost=$('#juryCardsContainer');
+                for(const {rodada,uid} of loadedLooks){
+                    if(privateFactions.has(uid)||revealedFactions.has(uid))continue;
+                    privateFactions.set(uid,'');
+                    fauReadTraitorsFaction(rodada,uid).then(faction=>{
+                        if(faction&&juryHost?.isConnected&&juryCanViewLooks()){
+                            privateFactions.set(uid,faction);
+                            refreshJuryUI();
+                        }
+                    });
+                }
+            }
             const pending=loadedLooks.filter(look=>fauIsSeductionLook(look)&&!fauSeductionElement(look));
             const juryHost=$('#juryCardsContainer');
             if(pending.length)Promise.all(pending.map(fauReadSeductionEnvelope)).then(elements=>{
@@ -6421,7 +6482,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         if(juryCanViewLooks() && globalState.themeId==='theme_next_supreme') sub(supremeRef(),snap=>{supremeJuryState=snap.data()||null;refreshSupremeJury();});
 
         if(!juryCanViewLooks()){refreshJuryUI();return;}
-        if(!beautyJury||beautyJuryState.jurySecond===true) fauCritiqueJuryMount();
+        if(!traitorsJury&&(!beautyJury||beautyJuryState.jurySecond===true)) fauCritiqueJuryMount();
         sub(db.collection('avaliacoes').where('jurado', '==', currentUser.uid), snap => {
             evaluations = {};
             snap.docs.forEach(d => {const v=d.data();if(v.rodada===globalState.rodada)evaluations[v.look]=v;});
@@ -6647,7 +6708,14 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 const sourceAssignment=secondVision?beautyBroadcast?.assignments?.find(a=>a.uid===look.uid):null;
                 const sourceLook=secondVision?looks.find(l=>Number(l.slot)===1&&l.uid===sourceAssignment?.sourceUid):null;
                 const envelope=fauIsSeductionLook(look)?fauSeductionEnvelopeCaption({...look,twistValue:await fauReadSeductionEnvelope(look)}):'';
-                const caption=beautyShare?`*${runwayName(look)}*\n\n*${secondVision?'ANOTHER POINT OF VIEW':'MY VISION'}*\n\n_${look.titulo||'Nova criação'}_${secondVision?(sourceLook?`\n\nReleitura de _${sourceLook.titulo}_ — ${runwayName(sourceLook)}`:''):`\n\n${look.mem||''}`}`:`*${runwayName(look)}*\n\n${mutationLine}${envelope}_${look.titulo||'Nova criação'}_\n\n${look.mem||''}`;
+                let factionLine='';
+                if(globalState.themeId==='theme_traitors'){
+                    const revealed=banquetBroadcast?.published===true?banquetBroadcast.members?.find(member=>member.uid===look.uid):null;
+                    const faction=fauTraitorsFactionName(revealed?.faction)||await fauReadTraitorsFaction(look.rodada,look.uid);
+                    if(!faction)throw new Error('Não foi possível localizar a facção deste Designer. Confira a escolha no Black Banquet.');
+                    factionLine=`${faction}\n\n`;
+                }
+                const caption=beautyShare?`*${runwayName(look)}*\n\n*${secondVision?'ANOTHER POINT OF VIEW':'MY VISION'}*\n\n_${look.titulo||'Nova criação'}_${secondVision?(sourceLook?`\n\nReleitura de _${sourceLook.titulo}_ — ${runwayName(sourceLook)}`:''):`\n\n${look.mem||''}`}`:`*${runwayName(look)}*\n\n${mutationLine}${envelope}${factionLine}_${look.titulo||'Nova criação'}_\n\n${look.mem||''}`;
                 if(navigator.share && navigator.canShare?.({files})){
                     try{
                         await navigator.share({files,text:caption});
@@ -6990,9 +7058,9 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         if (globalState.themeId !== 'theme_rest_in_style' && (globalState.urna || (Array.isArray(globalState.berlinda) && globalState.berlinda.length > 0))) {
             // A urna aberta sempre tem prioridade para TODOS os perfis, não só para o ADM.
             // Sem três indicados, mostramos o estado real em vez das eleições do elenco.
-            if (!isAdmin || (Array.isArray(globalState.berlinda) && globalState.berlinda.length === (globalState.themeId==='theme_tarantino'?2:3))) return VIEWS.berlinda();
+            if (!isAdmin || fauSalvationPoolReady(globalState.themeId,globalState.berlinda)) return VIEWS.berlinda();
         }
-        if (globalState.urna && (!Array.isArray(globalState.berlinda) || globalState.berlinda.length !== (globalState.themeId==='theme_tarantino'?2:3)) && isAdmin) {
+        if (globalState.urna && !fauSalvationPoolReady(globalState.themeId,globalState.berlinda) && isAdmin) {
             renderView(`<section class="max-w-2xl mx-auto rounded-2xl border border-fashion-gold/50 bg-fashion-900 p-7 space-y-4"><p class="text-xs tracking-widest text-fashion-gold">THE VOTING ROOM · ADM</p><h2 class="font-cinzel text-2xl text-white">Preparando o Elimination Pool</h2><p id="fauAutoPoolStatus" class="text-sm text-gray-300">A urna já está aberta. Identificando os três indicados pelas notas da rodada e pelo acumulado, sem publicar o ranking.</p><button type="button" id="fauAutoPoolRetry" class="border border-fashion-gold text-fashion-gold px-4 py-3 rounded-lg">Atualizar os três indicados</button></section>`);
             const resolve = async () => {
                 const status=document.getElementById('fauAutoPoolStatus');
@@ -7442,7 +7510,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
               <p class="text-xs text-gray-400">Estar no Pool não significa estar eliminado. O resultado permanece secreto até o anúncio oficial da produção.</p></div>
             </div>
             <section class="rounded-2xl bg-fashion-900 border border-fashion-700 p-6 space-y-3">
-              <p class="text-[10px] tracking-[.3em] text-fashion-gold">THE THREE NOMINEES</p>
+              <p class="text-[10px] tracking-[.3em] text-fashion-gold">THE NOMINEES</p>
               ${pool.map((b,i)=>`<div class="flex items-center gap-4 border-b border-fashion-700/60 py-3 last:border-0"><span class="font-cinzel text-fashion-red text-xl">${String(i+1).padStart(2,'0')}</span>${fauPortraitMarkup(b.uid,poolPhotos,true)}<span class="font-cinzel text-white">${esc(b.ate)}</span>${b.uid===currentUser.uid?'<span class="ml-auto text-[10px] text-red-300 uppercase">You</span>':''}</div>`).join('')}
               <p class="text-xs text-gray-400 pt-2">O veredito será divulgado no Results Show. Nenhum voto ou contagem é exibido aqui.</p>
             </section>
@@ -7477,7 +7545,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const state=stateSnap.data()||{}, voter=voterSnap.data()||{};
             const nominees=Array.isArray(state.berlinda)?state.berlinda:[];
             if(old.exists)throw new Error('Voto já registrado. Não é permitido editar.');
-            if(String(state.rodada)!==String(round)||state.urna!==true||nominees.length!==(state.themeId==='theme_tarantino'?2:3))throw new Error('A urna foi encerrada ou a rodada mudou.');
+            if(String(state.rodada)!==String(round)||state.urna!==true||!fauSalvationPoolReady(state.themeId,nominees))throw new Error('A urna foi encerrada ou a rodada mudou.');
             if(voter.role!=='estilista'||voter.out||voter.disabled||nominees.some(n=>n.uid===currentUser.uid))throw new Error('Designer sem permissão para votar.');
             if(!nominees.some(n=>n.uid===chosen.value))throw new Error('O indicado não está mais elegível.');
             tx.set(ref,{tipo:'ber',rodada:round,alvo:chosen.value,voter:currentUser.uid,voterName:currentUser.ate,t:now(),createdAt:now()});
@@ -7565,7 +7633,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                   <div id="fauLiveInfo" class="text-xs text-gray-300 rounded-lg bg-fashion-950 border border-fashion-700 p-3" role="status"></div>
                 </section>
 
-                <section class="bg-fashion-900 border border-fashion-gold/50 rounded-xl p-5 space-y-3" aria-label="The Critique Call"><div><p class="text-[10px] tracking-[.25em] text-fashion-gold">🎤 THE CRITIQUE CALL · PRODUCTION</p><h3 class="font-cinzel text-lg">Críticas pendentes</h3><p class="text-xs text-gray-400">Após publicar o ranking, convoque os jurados. Textos chegam automaticamente pelo site; áudios do WhatsApp são confirmados aqui com um toque. Nenhuma crítica é publicada automaticamente.</p></div><div class="grid sm:grid-cols-2 gap-3"><div class="bg-fashion-950 border border-fashion-700 rounded-lg p-3 space-y-2"><p class="text-xs font-bold text-white">Prazo das notas</p><p class="text-xs text-gray-400">${globalState.notasEncerradas?'Encerrado':'Aberto'} · controlar edição das avaliações</p><button type="button" id="fauToggleScoreWindow" class="border border-fashion-gold/60 rounded px-3 py-2 text-xs text-fashion-gold">${globalState.notasEncerradas?'Reabrir notas':'Encerrar notas'}</button></div><div class="bg-fashion-950 border border-fashion-700 rounded-lg p-3 space-y-2"><p class="text-xs font-bold text-white">Prazo das críticas</p><p class="text-xs text-gray-400">${globalState.criticasEncerradas?'Encerrado':'Aberto'} · controlar edição dos textos</p><button type="button" id="fauToggleCritiqueWindow" class="border border-fashion-gold/60 rounded px-3 py-2 text-xs text-fashion-gold">${globalState.criticasAbertas&&!globalState.criticasEncerradas?'Encerrar críticas':'Abrir críticas'}</button><div class="flex gap-2 mt-2"><label class="text-xs text-gray-300">HIGH (inclui WIN) <input id="fauCritiqueTopCount" type="number" min="0" max="30" value="${Number(globalState.critiqueTopCount||0)}" class="w-16 p-2 rounded border border-fashion-700 bg-fashion-950"></label><label class="text-xs text-gray-300">BOTTOM + LOW (total) <input id="fauCritiqueBottomCount" type="number" min="0" max="30" value="${Number(globalState.critiqueBottomCount||0)}" class="w-16 p-2 rounded border border-fashion-700 bg-fashion-950"></label><button id="fauSaveCritiqueCounts" type="button" class="border border-fashion-gold/60 rounded px-3 py-2 text-xs">Salvar vagas</button></div><p class="text-[10px] text-gray-400">BOTTOM = sempre os dois últimos; 4 vagas = 2 BOTTOM + 2 LOW, 5 vagas = 2 BOTTOM + 3 LOW. 0 = distribuição automática. WIN atual e WIN anterior também são convocados.</p></div></div><div id="fauCritiqueAdmin" class="space-y-3"><p class="text-xs text-gray-400">Carregando...</p></div><div class="flex flex-wrap gap-2"><button id="fauCritiquePublish" class="bg-fashion-gold text-black rounded px-4 py-2 text-xs font-bold">🎬 Publicar críticas com texto</button><button id="fauCritiqueHide" class="border border-fashion-700 rounded px-4 py-2 text-xs">Ocultar críticas</button></div><p id="fauCritiquePublishStatus" class="text-xs text-gray-400">Áudios do WhatsApp só aparecem publicamente se você registrar uma transcrição.</p></section>
+                <section class="bg-fashion-900 border border-fashion-gold/50 rounded-xl p-5 space-y-3" aria-label="The Critique Call"><div><p class="text-[10px] tracking-[.25em] text-fashion-gold">🎤 THE CRITIQUE CALL · PRODUCTION</p><h3 class="font-cinzel text-lg">${globalState.themeId==='theme_traitors'?'Críticas da bancada':'Críticas pendentes'}</h3><p class="text-xs text-gray-400">${globalState.themeId==='theme_traitors'?'Os jurados salvam as críticas junto das notas. A Direção decide quando publicar.':'Após publicar o ranking, convoque os jurados. Textos chegam automaticamente pelo site; áudios do WhatsApp são confirmados aqui com um toque. Nenhuma crítica é publicada automaticamente.'}</p></div><div class="grid sm:grid-cols-2 gap-3"><div class="bg-fashion-950 border border-fashion-700 rounded-lg p-3 space-y-2"><p class="text-xs font-bold text-white">Prazo das notas</p><p class="text-xs text-gray-400">${globalState.notasEncerradas?'Encerrado':'Aberto'} · controlar edição das avaliações</p><button type="button" id="fauToggleScoreWindow" class="border border-fashion-gold/60 rounded px-3 py-2 text-xs text-fashion-gold">${globalState.notasEncerradas?'Reabrir notas':'Encerrar notas'}</button></div><div class="bg-fashion-950 border border-fashion-700 rounded-lg p-3 space-y-2"><p class="text-xs font-bold text-white">${globalState.themeId==='theme_traitors'?'Vagas do ranking':'Prazo das críticas'}</p>${globalState.themeId==='theme_traitors'?'':`<p class="text-xs text-gray-400">${globalState.criticasEncerradas?'Encerrado':'Aberto'} · controlar edição dos textos</p><button type="button" id="fauToggleCritiqueWindow" class="border border-fashion-gold/60 rounded px-3 py-2 text-xs text-fashion-gold">${globalState.criticasAbertas&&!globalState.criticasEncerradas?'Encerrar críticas':'Abrir críticas'}</button>`}<div class="flex gap-2 mt-2"><label class="text-xs text-gray-300">HIGH (inclui WIN) <input id="fauCritiqueTopCount" type="number" min="0" max="30" value="${Number(globalState.critiqueTopCount||0)}" class="w-16 p-2 rounded border border-fashion-700 bg-fashion-950"></label><label class="text-xs text-gray-300">BOTTOM + LOW (total) <input id="fauCritiqueBottomCount" type="number" min="0" max="30" value="${Number(globalState.critiqueBottomCount||0)}" class="w-16 p-2 rounded border border-fashion-700 bg-fashion-950"></label><button id="fauSaveCritiqueCounts" type="button" class="border border-fashion-gold/60 rounded px-3 py-2 text-xs">Salvar vagas</button></div><p class="text-[10px] text-gray-400">BOTTOM = sempre os dois últimos; 4 vagas = 2 BOTTOM + 2 LOW, 5 vagas = 2 BOTTOM + 3 LOW. 0 = distribuição automática. ${globalState.themeId==='theme_traitors'?'':'WIN atual e WIN anterior também são convocados.'}</p></div></div><div id="fauCritiqueAdmin" class="space-y-3"><p class="text-xs text-gray-400">Carregando...</p></div><div class="flex flex-wrap gap-2"><button id="fauCritiquePublish" class="bg-fashion-gold text-black rounded px-4 py-2 text-xs font-bold">🎬 Publicar críticas com texto</button><button id="fauCritiqueHide" class="border border-fashion-700 rounded px-4 py-2 text-xs">Ocultar críticas</button></div><p id="fauCritiquePublishStatus" class="text-xs text-gray-400">Áudios do WhatsApp só aparecem publicamente se você registrar uma transcrição.</p></section>
                 <section class="bg-fashion-900 border border-fashion-gold/50 rounded-xl p-5 space-y-4" aria-label="The Results Desk" id="fauResultsDesk"><div><p class="text-[10px] tracking-[.3em] text-fashion-gold">🏆 THE RESULTS DESK · PRODUCTION ONLY</p><h3 class="font-cinzel text-xl">Apuração & WhatsApp</h3><p class="text-xs text-gray-300">Confira o ranking oficial, prepare o anúncio e copie para o WhatsApp. Nenhum resultado será revelado no site antes de você confirmar a publicação.</p></div><div class="flex flex-wrap gap-2"><button type="button" id="fauDeskLoad" class="border border-fashion-gold/50 text-fashion-gold rounded px-4 py-2 text-xs">Ver resultado — somente ADM</button><button type="button" id="fauDeskCopy" class="border border-fashion-700 rounded px-4 py-2 text-xs">Copiar para WhatsApp</button></div><div id="fauBroadcast" class="rounded-xl border border-fashion-gold/40 bg-fashion-950 p-4 space-y-3"><div><p class="text-[10px] tracking-widest text-fashion-gold">WHATSAPP BROADCAST · ADM</p><h4 class="font-cinzel text-lg">Ranking + críticas individuais</h4><p class="text-xs text-gray-400">Prévia exclusiva do ADM, disponível mesmo antes de abrir as críticas. Assim que as notas forem encerradas, calcula o ranking privado com WIN/HIGH/SAFE/LOW/BOTTOM, sem exigir apuração ou publicação oficial. As críticas continuam separadas por jurado. Áudios recebidos no WhatsApp são identificados para encaminhamento manual.</p></div><button type="button" id="fauBroadcastLoad" class="bg-fashion-gold text-black font-bold rounded px-4 py-2 text-xs">Preparar sequência de publicação</button><div id="fauBroadcastContent" class="space-y-3" aria-live="polite"></div></div><section class="border border-fashion-gold/40 bg-fashion-950 rounded-xl p-4 space-y-3" id="fauPenaltyDesk"><h4 class="font-cinzel text-fashion-gold text-lg">Penalidades da rodada</h4><p class="text-xs text-gray-300">Desconto percentual na nota final da Week. Afeta ranking e acumulado, sem alterar as notas dos jurados. Configure antes de publicar os resultados.</p><div class="grid sm:grid-cols-2 gap-3"><label class="text-xs text-gray-300">Designer<select id="fauPenaltyDesigner" class="block w-full mt-1 p-2 bg-fashion-900 border border-fashion-700 rounded"></select></label><label class="text-xs text-gray-300">Desconto (%)<input id="fauPenaltyPercent" type="number" min="0" max="100" step="0.5" class="block w-full mt-1 p-2 bg-fashion-900 border border-fashion-700 rounded"></label></div><label class="block text-xs text-gray-300">Motivo<input id="fauPenaltyReason" maxlength="300" placeholder="Ex.: entrega fora do Workroom" class="block w-full mt-1 p-2 bg-fashion-900 border border-fashion-700 rounded"></label><div class="flex flex-wrap gap-2"><button type="button" id="fauPenaltySave" class="bg-fashion-gold text-black font-bold rounded px-4 py-2 text-xs">Salvar penalidade</button><button type="button" id="fauPenaltyRemove" class="border border-fashion-700 rounded px-4 py-2 text-xs">Remover penalidade</button></div><div id="fauPenaltyStatus" class="text-xs text-gray-300" aria-live="polite"></div></section><div id="fauDeskPrivateSummary" class="text-xs text-gray-300 bg-fashion-950 border border-fashion-700 rounded-lg p-4" aria-live="polite">Carregue os resultados para conferir os dados da rodada.</div><label class="block text-xs text-gray-300">Texto do anúncio — editável antes de copiar<textarea id="fauDeskWhatsApp" rows="10" class="mt-2 w-full bg-fashion-950 border border-fashion-700 rounded-lg p-3 text-sm text-gray-100" placeholder="Carregue os resultados para gerar um rascunho. Revise o texto antes de publicar no WhatsApp."></textarea></label><div class="rounded-lg border border-fashion-700 bg-fashion-950 p-4 space-y-3"><p class="text-xs text-fashion-gold font-semibold">PUBLICAÇÃO OFICIAL NO SITE</p><p class="text-xs text-gray-300">Um clique calcula os resultados disponíveis e publica WIN, ranking, Ícone da Moda e Fora de Moda. Sem apuração manual.</p><label class="flex gap-2 text-xs text-gray-200 items-start"><input type="checkbox" id="fauDeskAnnounced" class="mt-0.5"> <span>Já anunciei os resultados no WhatsApp e conferi os nomes, desempates e dinâmica especial.</span></label><button type="button" id="fauPublishAllResults" class="bg-fashion-gold text-black font-bold rounded px-4 py-3 text-sm w-full">PUBLICAR RESULTADOS OFICIAIS — WIN, RANKING, ÍCONE E FORA DE MODA</button><p class="text-[11px] text-gray-400">Calcula automaticamente quando necessário. Em caso de empate não resolvido, avisa antes de publicar. As notas individuais continuam privadas.</p><button type="button" id="fauSyncAggregate" class="border border-fashion-gold text-fashion-gold rounded px-4 py-3 text-xs w-full">SINCRONIZAR ACUMULADOS PRIVADOS</button><p id="fauSyncAggregateStatus" class="text-xs text-gray-300" role="status">Recupera somente avaliações de rodadas oficialmente publicadas. Não altera o ranking nem a Week atual.</p><button type="button" id="fauDeskPublish" class="border border-fashion-gold/50 text-fashion-gold rounded px-4 py-2 text-xs">REGISTRAR ANÚNCIO NO WHATSAPP</button></div><p id="fauDeskStatus" class="text-xs text-gray-300" role="status"></p></section>
                 <section class="bg-fashion-900 border border-fashion-gold/50 rounded-xl p-5 space-y-3" aria-label="Auto Fashion Archive"><p class="text-[10px] tracking-[.3em] text-fashion-gold">👗 THE FASHION ARCHIVE</p><h3 class="font-cinzel text-lg">Publicar os looks da rodada</h3><p class="text-xs text-gray-400">A abertura da passarela e a publicação dos resultados arquivam as criações autorizadas. Use este botão para recuperar fotos que faltam em uma rodada.</p><label class="block text-xs text-gray-300">Rodada<select id="fauArchiveSyncRound" class="block w-full bg-fashion-950 border border-fashion-700 rounded-lg px-3 py-3 mt-2 text-white"><option value="${esc(globalState.rodada||'')}">${esc(fauRoundDisplayName())}</option></select></label><button id="fauArchiveSync" class="border border-fashion-gold rounded px-4 py-2 text-xs text-fashion-gold">📸 Arquivar looks liberados</button><p id="fauArchiveSyncStatus" class="text-xs text-gray-400" role="status"></p></section>
                 <section class="bg-fashion-900 border border-fashion-gold/50 rounded-xl p-5 space-y-4" aria-label="Broadcast Studio"><div><p class="text-[10px] tracking-[.3em] text-fashion-gold">📺 BROADCAST STUDIO · ADMIN ONLY</p><h3 class="font-cinzel text-xl">The Fashion Press</h3><p class="text-xs text-gray-400">Publique somente conteúdos já liberados para a plateia. O arquivo público não consulta notas nem votos secretos.</p></div><div class="grid sm:grid-cols-2 gap-3"><label class="text-xs text-gray-300">Tipo<select id="fauBroadcastKind" class="block w-full mt-1 bg-fashion-950 border border-fashion-700 rounded p-2"><option value="press">Fashion Press · Manchete</option></select></label><label class="text-xs text-gray-300">Rodada / edição<input id="fauBroadcastRound" class="block w-full mt-1 bg-fashion-950 border border-fashion-700 rounded p-2" placeholder="Ex.: WEEK 06"></label></div><input id="fauBroadcastTitle" maxlength="120" class="w-full bg-fashion-950 border border-fashion-700 rounded p-2 text-xs" placeholder="Título do anúncio ou nome do look"><textarea id="fauBroadcastDescription" maxlength="700" rows="2" class="w-full bg-fashion-950 border border-fashion-700 rounded p-2 text-xs" placeholder="Texto editorial público"></textarea><label class="block text-xs text-gray-300">Fotografia do acervo (arquivo, opcional)<input id="fauBroadcastImage" type="file" accept="image/*" class="w-full mt-1 bg-fashion-950 border border-fashion-700 rounded p-2 text-xs"></label><button id="fauBroadcastPublish" class="rounded bg-fashion-gold text-black font-bold px-4 py-2 text-xs">Publicar no site</button><p id="fauBroadcastStatus" class="text-xs text-gray-400"></p><details id="fauReunionAdmin" class="border-t border-fashion-700 pt-4 space-y-2"><summary class="cursor-pointer font-cinzel text-fashion-gold">🏆 The Reunion · Season Finale (abrir somente no encerramento)</summary><p class="text-xs text-gray-400">Cole uma curiosidade por linha, no formato Título | Revelação. Revise os números no Season Secrets antes de publicar. Nenhum dado privado é publicado automaticamente.</p><textarea id="fauReunionInput" rows="4" class="w-full bg-fashion-950 border border-fashion-700 rounded p-2 text-xs" placeholder="Mais votos para Ícone | Designer Exemplo — 12 votos"></textarea><div class="flex flex-wrap gap-2"><button id="fauReunionGenerate" class="rounded border border-fashion-700 px-3 py-2 text-xs">✨ Preparar curiosidades reais</button><button id="fauReunionPublish" class="rounded border border-fashion-gold text-fashion-gold px-3 py-2 text-xs">Revelar Reunion</button><button id="fauReunionHide" class="rounded border border-fashion-700 px-3 py-2 text-xs">Ocultar Reunion</button></div></details></section>
@@ -8508,6 +8576,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         });
         const critiqueWindowButton=document.getElementById('fauToggleCritiqueWindow');
         if(critiqueWindowButton)critiqueWindowButton.onclick=safeExec(async()=>{
+            if(globalState.themeId==='theme_traitors')throw new Error('Em The Traitors, os jurados escrevem as críticas junto das notas.');
             const opening=!globalState.criticasAbertas||globalState.criticasEncerradas;
             
             const update={criticasAbertas:opening,criticasEncerradas:!opening,critiqueStateRound:String(globalState.rodada)};
@@ -8808,12 +8877,15 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
           if(!isAdmin)throw new Error('Acesso exclusivo do ADM.');
           const round=String(globalState.rodada||'');
           if(!round)throw new Error('Configure a rodada primeiro.');
-          const [rankSnap,lookSnap,critSnap,profileSnap,targets]=await Promise.all([
+          const traitors=globalState.themeId==='theme_traitors';
+          const useCritiqueCall=!traitors&&globalState.criticasAbertas;
+          const [rankSnap,lookSnap,critSnap,profileSnap,targets,directCritiques]=await Promise.all([
             db.collection('ranking_historico').doc(round).get(),
             workroomRoundLooks(round).get(),
             db.collection('criticas_solicitadas').where('round','==',round).get(),
             db.collection('perfis').get(),
-            globalState.criticasAbertas?fauCritiqueTargets():[]
+            useCritiqueCall?fauCritiqueTargets():[],
+            traitors?fauTraitorsEvaluationCritiques(globalState.rodada):new Map()
           ]);
           const broadcastMutations=new Map();
           if(globalState.themeId==='w02_new_form'){
@@ -8858,7 +8930,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const element=await fauReadSeductionEnvelope(look);
             if(element)look.twistValue=element;
           }));
-          const critiques=critSnap.docs.map(d=>d.data()).filter(d=>d.received);
+          const critiques=[...new Map([...directCritiques,...critSnap.docs.map(d=>[d.id,d.data()])]).values()].filter(d=>d.received);
           const profiles=profileSnap.docs.map(d=>({uid:d.id,...d.data()}));
           // Somente looks efetivamente enviados concorrem às posições e ao BOTTOM.
           // Ausentes são registrados à parte como OUT — NÃO ENVIOU.
@@ -8883,7 +8955,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
           }
           // A Central de Críticas mostra apenas a convocação oficial da rodada,
           // incluindo o WIN anterior mesmo quando estiver SAFE nesta rodada.
-          const targetNames=new Set((globalState.criticasAbertas ? targets : rank).map(t=>String(t.ate||t.nome||'').trim().toLocaleLowerCase('pt-BR')));
+          const targetNames=new Set((useCritiqueCall ? targets : rank).map(t=>String(t.ate||t.nome||'').trim().toLocaleLowerCase('pt-BR')));
           rank=rank.filter(r=>targetNames.has(String(r.ate||r.nome||'').trim().toLocaleLowerCase('pt-BR')));
           // Preserve as posições originais: não renumerar após filtrar.
           if(!rank.length){
@@ -9039,7 +9111,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
           let profiles=[];
           const canVote = profile => profile?.role==='estilista' && !profile.out && !profile.disabled;
           const ballotIsOpen = (state, kind) => kind==='ber'
-            ? !!state.rodada && state.urna===true && Array.isArray(state.berlinda) && state.berlinda.length===(state.themeId==='theme_tarantino'?2:3)
+            ? !!state.rodada && state.urna===true && fauSalvationPoolReady(state.themeId,state.berlinda)
             : isCastBallotTypeOpen(state,kind);
           const closedMessage = 'Esta urna está fechada ou ainda não foi aberta na rodada atual.';
           const nameOf=id=>profiles.find(p=>p.uid===id)?.ate||id;
@@ -9619,7 +9691,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
           const finalists=leaders.filter(uid=>Math.abs((previousScores.get(uid)||0)-bestAccum)<0.000001);
           return finalists.length===1
             ? {uid:finalists[0],reason:'Melhor acumulado anterior à rodada (prévia)',tied,votes:max,provisional:true}
-            : {uid:null,reason:'Empate persistente nas notas disponíveis; sem Ícone até nova avaliação',tied,votes:max,pending:true};
+            : {uid:null,reason:'Empate persistente nas notas disponíveis; sem Ícone até nova avaliação',tied,votes:max,pending:true,unassigned:true};
         };
             const fauResolveForaPreview=async(round, counts)=>{
                 const entries=Object.entries(counts).filter(([,v])=>Number(v)>0);
@@ -11191,13 +11263,13 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             if(requestSeq!==fauPreviewSequence)return;
             const previewHost=document.createElement('section');
             previewHost.className='mt-5 border-t border-fashion-700 pt-5 space-y-3';
-            previewHost.innerHTML=`<div><p class="text-xs tracking-widest text-fashion-gold">VISÃO DO PARTICIPANTE · SIMULAÇÃO</p><p class="text-xs text-gray-400 mt-1">${officialPool?'Três indicados oficiais publicados.':'Indicados simulados com o ranking atual; podem mudar.'} Nenhuma ação nesta prévia registra votos.</p></div><div class="flex flex-wrap gap-2"><button type="button" data-pool-role="voter" class="border border-fashion-gold rounded-lg px-3 py-2 text-xs text-fashion-gold">Designer que pode votar</button><button type="button" data-pool-role="nominee" class="border border-fashion-700 rounded-lg px-3 py-2 text-xs text-white">Designer indicado</button><button type="button" data-pool-role="voted" class="border border-fashion-700 rounded-lg px-3 py-2 text-xs text-white">Após votar</button></div><div id="fauPoolDesignerSimulation" class="rounded-xl border border-fashion-700 bg-fashion-900 p-4" aria-live="polite"></div>`;
+            previewHost.innerHTML=`<div><p class="text-xs tracking-widest text-fashion-gold">VISÃO DO PARTICIPANTE · SIMULAÇÃO</p><p class="text-xs text-gray-400 mt-1">${officialPool?'Indicados oficiais publicados.':'Indicados simulados com o ranking atual; podem mudar.'} Nenhuma ação nesta prévia registra votos.</p></div><div class="flex flex-wrap gap-2"><button type="button" data-pool-role="voter" class="border border-fashion-gold rounded-lg px-3 py-2 text-xs text-fashion-gold">Designer que pode votar</button><button type="button" data-pool-role="nominee" class="border border-fashion-700 rounded-lg px-3 py-2 text-xs text-white">Designer indicado</button><button type="button" data-pool-role="voted" class="border border-fashion-700 rounded-lg px-3 py-2 text-xs text-white">Após votar</button></div><div id="fauPoolDesignerSimulation" class="rounded-xl border border-fashion-700 bg-fashion-900 p-4" aria-live="polite"></div>`;
             poolHome.querySelector('section')?.appendChild(previewHost);
             const stage=previewHost.querySelector('#fauPoolDesignerSimulation');
             const nomineeCards=()=>displayPool.map((b,i)=>`<div class="flex items-center gap-3 border border-fashion-700 rounded-lg p-3 bg-fashion-950">${fauPortraitMarkup(b.uid,photoMap,true)}<div class="flex-1 min-w-0"><p class="text-[10px] text-fashion-gold">INDICADO ${String(i+1).padStart(2,'0')}</p><strong class="text-white">${esc(b.ate||'Designer')}</strong></div></div>`).join('');
             const draw=(role)=>{
               previewHost.querySelectorAll('[data-pool-role]').forEach(b=>{const active=b.dataset.poolRole===role;b.setAttribute('aria-pressed',String(active));b.classList.toggle('border-fashion-gold',active);b.classList.toggle('text-fashion-gold',active);});
-              if(displayPool.length!==(globalState.themeId==='theme_tarantino'?2:3)){stage.innerHTML='<p class="text-sm text-gray-300">A prévia do participante estará disponível quando houver indicados oficiais. Nenhuma votação foi aberta.</p>';return;}
+              if(!fauSalvationPoolReady(globalState.themeId,displayPool)){stage.innerHTML='<p class="text-sm text-gray-300">A prévia do participante estará disponível quando houver indicados oficiais. Nenhuma votação foi aberta.</p>';return;}
               if(role==='nominee'){
                 stage.innerHTML=`<div class="text-center space-y-3 mb-5"><p class="text-xs tracking-widest text-red-300">THE ELIMINATION POOL</p><h4 class="font-cinzel text-2xl text-white">SEU DESTINO AINDA NÃO ESTÁ DECIDIDO</h4><p class="text-sm text-gray-300">Você está no Elimination Pool e não pode votar. Os outros Designers decidirão quem merece continuar.</p></div><div class="space-y-2">${nomineeCards()}</div><p class="text-xs text-gray-400 mt-4">O resultado permanece secreto até o anúncio oficial.</p>`;
               }else{
@@ -11312,6 +11384,25 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             await liveButton.onclick();
         });
 
+        const saveVoteRecordedTitles = titles => titles?.published===true
+            ? {fdmUid:recordedFora(titles),iconeUid:titles.icon??null}
+            : null;
+        const resolveSaveVoteTitles = async (context, contenders, seats) => {
+            const recorded=saveVoteRecordedTitles((await context.titles.get()).data());
+            if(recorded)return {...recorded,recorded};
+            if(!context.state.notasEncerradas||['fdm','veto'].some(type=>isCastBallotTypeOpen(context.state,type)))
+                throw new Error('Encerre as notas e as votações dos títulos antes de desempatar o OUT.');
+            const relevant=result=>result.tied.some(uid=>contenders.has(uid));
+            const round=context.state.rodada;
+            const fora=await fauResolveForaPreview(round,await tallyVotes('fdm',round));
+            if(fora.pending&&relevant(fora))throw new Error('Fora de Moda: '+fora.reason);
+            const fdmUid=contenders.has(fora.uid)?fora.uid:null;
+            if(fdmUid&&seats===1)return {fdmUid,iconeUid:null,recorded};
+            const icon=await fauResolveIcon(round);
+            if(icon.pending&&!icon.unassigned&&relevant(icon))throw new Error('Ícone da Moda: '+icon.reason);
+            return {fdmUid,iconeUid:icon.uid,recorded};
+        };
+
         $('#btnApurarBerlinda').onclick = safeExec(async () => {
             const context=resultContext();
             eliminationPreview=null;
@@ -11330,21 +11421,24 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const berlinda = globalState.berlinda || [];
             if(!fauSalvationPoolReady(globalState.themeId,berlinda))throw new Error('O Elimination Pool oficial está incompleto.');
 
-            const votes=await tallyVotes('ber');
+            const votes=await tallyVotes('ber',context.state.rodada);
             if(!berlinda.some(row=>(votes[row.uid]||0)>0))throw new Error('A urna não possui votos válidos para apurar o OUT.');
-            const isDouble=globalState.elimDupla===true;
-            const topOf = async t => { const e = Object.entries(await tallyVotes(t)).sort((a, b) => b[1] - a[1]); return e.length && (e.length < 2 || e[0][1] > e[1][1]) ? e[0][0] : null; };
-            const fdmUid = await topOf('fdm'), iconeUid = await topOf('veto');
+            const size=context.state.elimDupla===true?2:1;
+            if(berlinda.length<=size)throw new Error('O Pool precisa ter mais indicados do que vagas de eliminação.');
+            const total=row=>votes[row.uid]||0;
+            const sorted=[...berlinda].sort((a,b)=>total(a)-total(b));
+            const cutoffVotes=total(sorted[size-1]);
+            const tie=cutoffVotes===total(sorted[size]);
+            const contenders=new Set(sorted.filter(row=>total(row)===cutoffVotes).map(row=>row.uid));
+            const titles=tie?await resolveSaveVoteTitles(context,contenders,size-sorted.filter(row=>total(row)<cutoffVotes).length):null;
+            const {fdmUid,iconeUid}=titles||{};
             const key = u => u === fdmUid ? -1 : u === iconeUid ? 1 : 0;
-            const sorted = [...berlinda].sort((a, b) => ((votes[a.uid] || 0) - (votes[b.uid] || 0)) || (key(a.uid) - key(b.uid)));
-            const lowV = votes[sorted[0].uid] || 0;
-            const tied = sorted.filter(x => (votes[x.uid] || 0) === lowV && key(x.uid) === key(sorted[0].uid));
-            const tieNote = tied.length > 1 ? '<div class="text-yellow-300">⚖️ Empate sem Fora de Moda nem Ícone: o WIN da rodada decide quem é salvo.</div>' : '';
-            const size=isDouble?2:1;
+            if(tie)sorted.sort((a,b)=>total(a)-total(b)||key(a.uid)-key(b.uid));
             const cutoff=sorted[size-1],next=sorted[size];
-            const unresolved=(votes[cutoff.uid]||0)===(votes[next.uid]||0)&&key(cutoff.uid)===key(next.uid);
+            const unresolved=tie&&key(cutoff.uid)===key(next.uid);
+            const tieNote=unresolved?'<div class="text-yellow-300">⚖️ Os títulos da rodada não resolveram o empate. O WIN decide quem é salvo.</div>':'';
             const toEliminate=unresolved?[]:sorted.slice(0,size);
-            eliminationPreview={context,rows:toEliminate};
+            eliminationPreview={context,titles,rows:toEliminate};
             const boundary=sorted.filter(x=>(votes[x.uid]||0)===(votes[cutoff.uid]||0)&&key(x.uid)===key(cutoff.uid));
             const fixed=sorted.filter(x=>(votes[x.uid]||0)<(votes[cutoff.uid]||0)||((votes[x.uid]||0)===(votes[cutoff.uid]||0)&&key(x.uid)<key(cutoff.uid)));
 
@@ -11371,7 +11465,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 if(ids.length!==size-fixed.length||!ids.every(id=>boundary.some(x=>x.uid===id)))throw new Error('Selecione a quantidade correta de eliminados.');
                 if(!productionConfirm('Confirma a decisão oficial do WIN: OUT de '+boundary.filter(x=>ids.includes(x.uid)).map(x=>x.ate).join(', ')+'?'))return;
                 const rows=[...fixed,...boundary.filter(x=>ids.includes(x.uid))];
-                eliminationPreview={context,rows};
+                eliminationPreview={context,titles,rows};
                 output.querySelector('#tieOutConfirmation').innerHTML=rows.map(e=>`<button data-exec="elim|${esc(e.uid)}" class="fau-command-btn fau-command-btn-critical">Confirmar OUT de ${esc(e.ate)}</button>`).join(' ');
             }));
         });
@@ -11724,7 +11818,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 if(execAct==='elim'){
                     const item=eliminationPreview?.rows.find(row=>row.uid===val);
                     if(!item)throw new Error('Apure novamente o OUT na urna encerrada.');
-                    const {context}=eliminationPreview;
+                    const {context,titles}=eliminationPreview;
                     if(!productionConfirm('Confirmar o OUT de '+item.ate+'?'))return;
                     const profileRef=db.doc(`perfis/${item.uid}`),auditRef=db.collection('auditoria_producao').doc();
                     await db.runTransaction(async tx=>{
@@ -11733,6 +11827,11 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                         const recorded=history.data()||{},eliminated=recorded.eliminatedByVotes||[recorded.eliminatedByVote].filter(Boolean);
                         if(state.urna||state.salvationBallotVersion!==context.state.salvationBallotVersion||state.elimDupla!==context.state.elimDupla||state.themeId!==context.state.themeId||
                           !sameSalvationPool(state.berlinda,context.state.berlinda))throw new Error('A urna mudou. Apure novamente o OUT.');
+                        if(titles){
+                            const current=saveVoteRecordedTitles((await tx.get(context.titles)).data());
+                            if(!fauSameStateValue(titles.recorded,current)||state.notasEncerradas!==context.state.notasEncerradas||state.resultsInputVersion!==context.state.resultsInputVersion||
+                                !fauSameStateValue(state.castVoteLocks,context.state.castVoteLocks))throw new Error('Os títulos ou as notas mudaram. Apure novamente o OUT.');
+                        }
                         if(!profile.exists||profile.data().out||eliminated.some(row=>row.uid===item.uid)||eliminated.length>=(state.elimDupla?2:1))throw new Error('O OUT já foi registrado.');
                         const row={uid:item.uid,ate:item.ate,confirmedAt:now()};
                         tx.update(profileRef,{out:true});
@@ -12929,6 +13028,12 @@ document.addEventListener('keydown',e=>{if(e.key!=='Enter'&&e.key!==' ')return;c
   {title:'Publicar resultados',desc:'Revise o ranking e os títulos na confirmação antes de publicar.',action:'fauPublishAllResults',label:'Publicar resultados',key:'resultsPublished'}
  ];
  const specialStages={
+  theme_traitors:{
+   jury:{desc:'Libere as notas e as críticas no mesmo painel.'},
+   scores:{desc:'Encerre as notas e as críticas juntas.'},
+   critiqueOpen:{skipped:true},
+   critiqueDone:{skipped:true}
+  },
   theme_tarantino:{
    pool:{action:'btnTarantinoPreview',label:'Abrir dossiê Double Kill',desc:'Consulte o First Kill e os indicados para o Last Stand.'},
    outConfirmed:{action:'btnTarantinoFinal',label:'Apurar Last Stand',desc:'Confira os votos e a decisão do WIN em caso de empate.'}
@@ -13019,7 +13124,7 @@ document.addEventListener('keydown',e=>{if(e.key!=='Enter'&&e.key!==' ')return;c
   // Cada operação é avaliada independentemente: júri e votação do elenco podem ocorrer em paralelo.
   // Um estado desconhecido nunca é apresentado como concluído; não bloqueia operações independentes.
   const status=stepsForRound.map(st=>{
-   if(st.elimination&&noElimination)return 'skipped';
+   if(st.skipped||st.elimination&&noElimination)return 'skipped';
    if(st.optional)return 'optional';
    if(!st.key)return 'unverified';
    // Registros de júri/críticas sem passarela publicada são inconsistentes com o episódio atual.
