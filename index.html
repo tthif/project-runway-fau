@@ -1738,18 +1738,22 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const groups=wedding?fauWeddingEnvelopeGroups.map(([key,label,pool])=>
                 fauEnvelopeGroup(t.invitationBoxMap[pool].length,n=>`data-wedding-category="${key}" data-wedding-envelope="${n}"`,label,null,`<input type="hidden" id="wedding_${key}" value="">`)
             ).join(''):faction?
-                '<div class="space-y-2"><p class="text-[10px] tracking-[.2em] text-fashion-gold">THE BLACK BANQUET · YOUR ALLEGIANCE</p><h3 class="font-cinzel text-xl text-white">CHOOSE YOUR SIDE</h3><p class="text-xs text-gray-300">Você decide sua facção. A escolha é definitiva.</p><label class="block text-xs text-fashion-gold">Facção<select id="factionChoice" class="block w-full mt-2 bg-fashion-950 border border-fashion-700 rounded p-3 text-sm text-white"><option value="Faithful">Faithful — Escudo</option><option value="Traitor">Traitor — Joia amaldiçoada</option></select></label></div>':
+                '<div class="space-y-2"><p class="text-[10px] tracking-[.2em] text-fashion-gold">THE BLACK BANQUET · YOUR ALLEGIANCE</p><h3 class="font-cinzel text-xl text-white">CHOOSE YOUR SIDE</h3><p class="text-xs text-gray-300">Confira sua facção antes de selar a escolha.</p><label class="block text-xs text-fashion-gold">Facção<select id="factionChoice" class="block w-full mt-2 bg-fashion-950 border border-fashion-700 rounded p-3 text-sm text-white"><option value="" disabled selected>Selecione sua facção</option><option value="Faithful">Faithful — Escudo</option><option value="Traitor">Traitor — Joia amaldiçoada</option></select></label></div>':
                 fauEnvelopeGroup(fauEnvelopePool(t).length,n=>`data-sealed-envelope="${n}"`,'Envelopes',null,'<input type="hidden" id="sealedEnvelope" value="">');
-            return `<div class="space-y-3">${groups}<p class="text-xs text-gray-300" data-envelope-status aria-live="polite">${faction?'':wedding?'0 de 3 envelopes selecionados.':'Selecione um envelope para confirmar.'}</p><button type="button" id="btnRevealTwist" class="w-full bg-fashion-gold text-black rounded px-4 py-3 text-sm font-bold disabled:opacity-50" ${faction?'':'disabled'}>${faction?'Selar minha escolha':wedding?'Confirmar envelopes':'Confirmar envelope'}</button></div>`;
+            return `<div class="space-y-3">${groups}<p class="text-xs text-gray-300" data-envelope-status aria-live="polite">${faction?'':wedding?'0 de 3 envelopes selecionados.':'Selecione um envelope para confirmar.'}</p><button type="button" id="btnRevealTwist" class="w-full bg-fashion-gold text-black rounded px-4 py-3 text-sm font-bold disabled:opacity-50" disabled>${faction?'Selar minha escolha':wedding?'Confirmar envelopes':'Confirmar envelope'}</button></div>`;
         };
         slot.innerHTML=`<div class="bg-fashion-900 border border-fashion-gold/40 rounded-lg p-5 space-y-3">
             ${t.extraField?`<label class="block text-xs text-gray-300">${esc(t.extraField.label)}<select id="themeExtraInput" class="block w-full bg-fashion-950 border border-fashion-700 rounded p-3 mt-2"><option value="">Escolha uma opção</option>${t.extraField.options.map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join('')}</select></label>`:''}
             ${t.slotLabels?`<p class="text-xs text-fashion-gold">ENTREGAS: ${t.slotLabels.map(esc).join(' / ')}</p>`:''}
             ${isDraw?fauSealedEnvelopeHeading(t):''}
-            ${draw?`<div class="border border-fashion-gold/50 rounded p-4 text-center"><p class="text-[10px] uppercase text-gray-400">${faction?'FACÇÃO CONFIRMADA':wedding?'ENVELOPES ABERTOS':'ENVELOPE ABERTO'}</p><strong class="text-fashion-gold">${esc(draw.value)}</strong></div>`:isDraw||faction?choice():''}
+            ${draw?`<div class="border border-fashion-gold/50 rounded p-4 text-center"><p class="text-[10px] uppercase text-gray-400">${faction?'FACÇÃO CONFIRMADA':wedding?'ENVELOPES ABERTOS':'ENVELOPE ABERTO'}</p><strong class="text-fashion-gold">${esc(draw.value)}</strong>${faction?'<p class="mt-2 text-xs text-gray-300">Escolheu por engano? Fale com a Direção em particular.</p>':''}</div>`:isDraw||faction?choice():''}
         </div>`;
         const confirmButton=slot.querySelector('#btnRevealTwist');
         if(confirmButton)confirmButton.onclick=safeExec(revealPersonalTwist);
+        const factionChoice=slot.querySelector('#factionChoice');
+        if(factionChoice)factionChoice.onchange=()=>{
+            confirmButton.disabled=!factionChoice.value;
+        };
         slot.querySelectorAll('.fau-envelope-group').forEach(group=>{
             const field=group.querySelector('input');
             group.querySelectorAll('button').forEach(envelope=>envelope.onclick=()=>{
@@ -8130,15 +8134,47 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const q = await db.collection('rascunhos_producao').get();
             ctrlDisplay('Rascunhos privados — todas as rodadas', q.docs);
         });
+        const traitorsFactionEditable = (state, banquet) =>
+            state.themeId === 'theme_traitors' && !state.liberado && !state.notasEncerradas &&
+            !state.urna && !state.rankingLiberado && stageIndex(state.workflowStage) < stageIndex('runway') &&
+            !banquet?.activated && !banquet?.published;
+        const correctTraitorsFaction = async ({doc,data,uid,name},round) => {
+            const context = resultContext();
+            if (context.round !== round || context.state.themeId !== 'theme_traitors') {
+                throw new Error('A rodada mudou. Abra Sorteios novamente.');
+            }
+            const next = data.value === 'Faithful' ? 'Traitor' : 'Faithful';
+            if (!productionConfirm(`Corrigir a facção de ${name} de ${data.value} para ${next}?`)) return;
+            const banquetRef = db.doc(`revelacoes_traitors/${round}`);
+            const auditRef = db.collection('auditoria_producao').doc();
+            await db.runTransaction(async tx => {
+                const state = await readResultState(tx,context);
+                const banquet = (await tx.get(banquetRef)).data();
+                const draw = (await tx.get(doc.ref)).data();
+                if (!traitorsFactionEditable(state,banquet)) {
+                    throw new Error('A correção de facção está disponível até a ativação do Black Banquet ou a abertura da Passarela.');
+                }
+                if (draw?.uid !== uid || String(draw.rodada) !== round || draw.themeId !== 'theme_traitors' || draw.value !== data.value) {
+                    throw new Error('A escolha mudou. Abra Sorteios novamente.');
+                }
+                tx.update(doc.ref,{value:next,envelope:next});
+                writeResultAudit(tx,auditRef,context,'traitors_faction_corrected',{uid,from:data.value,to:next});
+            });
+            showToast(`Facção de ${name} corrigida para ${next}.`);
+            if (ctrl.isConnected) await $('#ctrlDraws').onclick();
+        };
         $('#ctrlDraws').onclick = safeExec(async () => {
             const loading = document.createElement('p');
             loading.setAttribute('role','status');
             loading.textContent = 'Consultando os sorteios…';
             ctrl.replaceChildren(loading);
-            const [draws,choices,profiles] = await Promise.allSettled([
+            const currentRound = String(globalState.rodada || '');
+            const currentTheme = getTheme();
+            const [draws,choices,profiles,banquet] = await Promise.allSettled([
                 db.collection('sorteios').get(),
                 db.collection('escolhas').get(),
-                db.collection('perfis').where('role','==','estilista').get()
+                db.collection('perfis').where('role','==','estilista').get(),
+                currentRound && currentTheme?.id === 'theme_traitors' ? db.doc(`revelacoes_traitors/${currentRound}`).get() : null
             ]);
             if (!loading.isConnected) return;
             const designers = (profiles.value?.docs || []).map(doc => ({...doc.data(),uid:doc.id}));
@@ -8147,8 +8183,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 designer.ate?.trim() && designer.ate !== 'Público' && !designer.disabled && !designer.out &&
                 !designer.eliminado && designer.ativo !== false && String(designer.status || '').toUpperCase() !== 'OUT'
             );
-            const currentRound = String(globalState.rodada || '');
-            const currentTheme = getTheme();
+            const canCorrectFaction = banquet.status === 'fulfilled' && !!banquet.value &&
+                currentRound === String(globalState.rodada) && traitorsFactionEditable(globalState,banquet.value.data());
             const trackPending = profiles.status === 'fulfilled' && (themeHasDraw(currentTheme) || currentTheme?.drawType === 'faction_choice');
             const rounds = new Map(currentRound ? [[currentRound,{metadata:globalState,entries:[]}]] : []);
             for (const doc of draws.value?.docs || []) {
@@ -8191,10 +8227,15 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                     <div role="status" class="flex flex-wrap justify-between gap-2 text-sm"><strong class="text-fashion-gold">${confirmed} de ${activeDesigners.length} Designers ativos confirmaram</strong><span class="text-gray-300">${pending.length} ${pending.length === 1 ? 'pendente' : 'pendentes'}</span></div>
                     ${pending.length ? `<h5 class="mt-3 font-semibold text-white">Quem falta confirmar</h5><ul class="mt-1 space-y-1 text-sm break-words">${pending.map(designer => `<li>${esc(designer.ate)}</li>`).join('')}</ul>` : ''}
                 </section>` : `<p role="status" class="text-gray-300">${confirmedIds.size ? (confirmedIds.size === 1 ? '1 escolha confirmada' : `${confirmedIds.size} escolhas confirmadas`) : 'Nenhuma escolha confirmada nesta rodada.'}</p>`;
-                list.innerHTML = status + entries.map(({doc,data,name}) => {
+                list.innerHTML = status + entries.map(({doc,data,uid,name},index) => {
                     const envelope = data.weddingNumbers ? fauWeddingEnvelopeGroups.map(([key,label]) => `${label} ${fauEnvelopeNumber(data.weddingNumbers[key])}`).join(' · ') : /^[1-9]\d*$/.test(String(data.envelope)) ? `Envelope ${fauEnvelopeNumber(data.envelope)}` : '';
-                    return `<article class="rounded-lg border border-fashion-700 bg-fashion-900 p-3 break-words"><div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"><h5 class="text-sm font-semibold text-white">${esc(name)}</h5>${envelope ? `<span class="text-gray-300">${esc(envelope)}</span>` : ''}</div><p class="mt-1 text-sm text-fashion-gold">${esc(data.value || 'Resultado indisponível')}</p>${rawDetails(doc)}</article>`;
+                    const canCorrect = canCorrectFaction && picker?.value === currentRound && doc.id === `${currentRound}_${uid}` &&
+                        data.themeId === 'theme_traitors' && !!fauTraitorsFactionName(data.value);
+                    return `<article class="rounded-lg border border-fashion-700 bg-fashion-900 p-3 break-words"><div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"><h5 class="text-sm font-semibold text-white">${esc(name)}</h5>${envelope ? `<span class="text-gray-300">${esc(envelope)}</span>` : ''}</div><p class="mt-1 text-sm text-fashion-gold">${esc(data.value || 'Resultado indisponível')}</p>${canCorrect ? `<button type="button" class="mt-2 rounded border border-fashion-700 p-3 text-sm text-fashion-gold" data-faction-index="${index}" aria-label="Corrigir facção de ${esc(name)}">Corrigir facção</button>` : ''}${rawDetails(doc)}</article>`;
                 }).join('');
+                list.querySelectorAll('[data-faction-index]').forEach(button => {
+                    button.onclick = safeExec(() => correctTraitorsFaction(entries[Number(button.dataset.factionIndex)],currentRound));
+                });
             };
             if (picker) {
                 picker.value = currentRound || orderedRounds[0];
@@ -10665,11 +10706,11 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
 
         // Ausências são decisões explícitas da produção, registradas por rodada.
         // Nunca considerar "não entregou" automaticamente como desistência.
-        const getBanquetAttendance = async () => {
+        const getBanquetAttendance = async (round = globalState.rodada || 'sem-rodada') => {
             const [profiles, looks, absences] = await Promise.all([
                 db.collection('perfis').where('role','==','estilista').get(),
-                db.collection('looks').where('rodada','==',globalState.rodada || 'sem-rodada').get(),
-                db.collection('ausencias_rodada').where('rodada','==',globalState.rodada || 'sem-rodada').get()
+                db.collection('looks').where('rodada','==',round).get(),
+                db.collection('ausencias_rodada').where('rodada','==',round).get()
             ]);
             const submitted = new Set(looks.docs.map(d=>d.data().uid));
             const absMap = new Map(absences.docs.map(d=>[d.data().uid,d.data()]));
@@ -11153,16 +11194,18 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             showToast('Exposição autorizada. Agora libere a passarela.');
         });
         if ($('#btnActivateBanquet')) $('#btnActivateBanquet').onclick = safeExec(async () => {
-            if (globalState.themeId !== 'theme_traitors') throw new Error('Esta ação só está disponível na rodada The Traitors.');
-            const attendance = await getBanquetAttendance();
+            const context = resultContext();
+            if (context.state.themeId !== 'theme_traitors') throw new Error('Esta ação só está disponível na rodada The Traitors.');
+            const attendance = await getBanquetAttendance(context.round);
             const pending = attendance.filter(x=>!x.submitted&&!x.absence);
             if(pending.length) throw new Error(`Entregas pendentes: ${pending.map(x=>x.ate).join(', ')}. Registre uma ausência justificada no controle de entregas ou aguarde o envio.`);
             const participating = attendance.filter(x=>x.submitted&&!x.absence);
             if(participating.length<3) throw new Error('São necessários pelo menos três estilistas com entrega para formar o Elimination Pool.');
-            const snaps = await Promise.all(participating.map(x=>db.doc(`sorteios/${globalState.rodada}_${x.uid}`).get()));
+            const drawRefs = participating.map(x=>db.doc(`sorteios/${context.round}_${x.uid}`));
+            const snaps = await Promise.all(drawRefs.map(ref=>ref.get()));
             const members = participating.map((x,i)=>({uid:x.uid,ate:x.ate,faction:snaps[i].exists&&snaps[i].data().themeId==='theme_traitors'?snaps[i].data().value:null}));
             if(members.some(x=>!['Faithful','Traitor'].includes(x.faction))) throw new Error('Há estilistas que entregaram sem escolher facção. Resolva antes de ativar.');
-            const ref = db.doc(`revelacoes_traitors/${globalState.rodada}`);
+            const ref = db.doc(`revelacoes_traitors/${context.round}`);
             const existing = await ref.get();
             if(existing.exists&&existing.data().activated) throw new Error('Twist já ativado.');
             const oneFaction = new Set(members.map(x=>x.faction)).size===1;
@@ -11170,9 +11213,15 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             $('#adminOutput').innerHTML=`<div class="border border-fashion-gold p-4 space-y-2"><h3 class="font-cinzel text-fashion-gold">THE BLACK BANQUET — PRÉVIA PRIVADA</h3><p>${members.length} looks · ${attendance.length-members.length} ausência(s) registrada(s)</p><p>${oneFaction?'Facção única: regra normal de eliminação.':'Duas facções: regra especial de eliminação.'}</p>${members.map(x=>`<p>${esc(x.ate)} — ${esc(x.faction)}</p>`).join('')}</div>`;
             if(!productionConfirm('Ativar o Black Banquet? As facções serão divulgadas pelo comando de revelação.'))return;
             await db.runTransaction(async tx=>{
+                const state = await readResultState(tx,context);
+                if (state.themeId !== 'theme_traitors') throw new Error('A rodada mudou. Atualize a página.');
                 const latest=await tx.get(ref);
                 if(latest.exists&&latest.data().activated)throw new Error('Twist já ativado em outra sessão.');
-                tx.set(ref,{round:globalState.rodada,themeId:'theme_traitors',activated:true,published:false,activatedBy:currentUser.uid,activatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+                const latestDraws = await Promise.all(drawRefs.map(drawRef => tx.get(drawRef)));
+                if (latestDraws.some((snap,index) => snap.data()?.themeId !== 'theme_traitors' || snap.data().value !== members[index].faction)) {
+                    throw new Error('Uma facção mudou. Confira a prévia e ative novamente.');
+                }
+                tx.set(ref,{round:context.round,themeId:'theme_traitors',activated:true,published:false,activatedBy:context.actor,activatedAt:firebase.firestore.FieldValue.serverTimestamp()});
             });
             await productionLog('traitors_twist_activated',{members:members.length,absent:attendance.length-members.length,oneFaction});
             showToast('Twist ativado. Aguardando sua liberação do desfile.');
