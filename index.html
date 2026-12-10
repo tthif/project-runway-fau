@@ -6807,8 +6807,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
 
                             <div class="pt-2 border-t border-fashion-800 space-y-1">
                                 <div class="flex gap-1">
-                                    <input id="critInput-${look.id}" maxlength="140" aria-label="Seu comentário sobre ${esc(look.titulo||'o look')}" placeholder="O que achou deste look? (até 140 caracteres)" class="flex-grow bg-fashion-950 border border-fashion-700 rounded px-2 py-1 text-[11px] text-white focus:outline-none">
-                                    <button data-send-crit="${look.id}" class="bg-fashion-800 hover:bg-fashion-700 text-fashion-gold px-2.5 py-1 rounded text-[10px] font-bold uppercase">Enviar</button>
+                                    <input id="critInput-${look.id}" maxlength="140" aria-label="Seu comentário sobre ${esc(look.titulo||'o look')}" placeholder="Comente o look" class="min-w-0 flex-1 bg-fashion-950 border border-fashion-700 rounded px-2 py-1 text-[11px] text-white focus:outline-none">
+                                    <button type="button" data-send-crit="${look.id}" class="shrink-0 whitespace-nowrap bg-fashion-800 hover:bg-fashion-700 text-fashion-gold px-2.5 py-1 rounded text-[10px] font-bold uppercase">Enviar</button>
                                 </div>
                                 <div class="max-h-20 overflow-y-auto space-y-1 pt-1">
                                     ${lookCritiques.map(c => `
@@ -6851,17 +6851,15 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 $('#runwayGrid').innerHTML=originals.map(original=>{const recipient=assignments.find(a=>a.sourceUid===original.uid);const second=looks.find(l=>Number(l.slot)===2&&l.uid===recipient?.uid);return card(original,'MY VISION')+(second?card(second,'ANOTHER POINT OF VIEW',original):'<div class="fau-beauty-pending border border-fashion-700 rounded-lg p-4 text-xs text-gray-400">AWAITING ANOTHER POINT OF VIEW</div>');}).join('');
             } else if (grouped) {
                 const byUid = new Map((banquetBroadcast.members || []).map(m => [m.uid,m.faction]));
-                const makeSection = (faction, heading, symbol) => {
-                    const items = looks.filter(l => byUid.get(l.uid) === faction);
-                    return `<section class="bg-fashion-950 border border-fashion-gold/30 rounded-xl p-5 space-y-4">
-                        <div class="border-b border-fashion-gold/30 pb-3"><p class="text-fashion-gold text-[10px] tracking-[.3em] uppercase">THE BLACK BANQUET · THE RUNWAY</p>
-                        <h3 class="font-cinzel text-white text-xl mt-2">${symbol} ${heading}</h3>
-                        <p class="text-gray-400 text-xs mt-1">${items.length} criação(ões) · As facções foram autorizadas pela produção</p></div>
-                        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-6">${items.map(renderLook).join('')}</div>
-                    </section>`;
-                };
-                groupsBox.innerHTML = `<div class="space-y-6">${makeSection('Faithful','THE FAITHFUL','🕊️')}${makeSection('Traitor','THE TRAITORS','🗡️')}</div>`;
-                $('#runwayGrid').innerHTML = '';
+                const factions = [
+                    ['THE FAITHFUL',looks.filter(look => byUid.get(look.uid)==='Faithful')],
+                    ['THE TRAITORS',looks.filter(look => byUid.get(look.uid)==='Traitor')],
+                    ['Looks sem facção publicada',looks.filter(look => !['Faithful','Traitor'].includes(byUid.get(look.uid)))]
+                ];
+                groupsBox.innerHTML = '';
+                $('#runwayGrid').innerHTML = factions.filter(([,items]) => items.length).map(([heading,items]) =>
+                    `<h3 class="col-span-full border-b border-fashion-gold/30 pb-2 font-cinzel text-base text-fashion-gold">${heading}</h3>${items.map(renderLook).join('')}`
+                ).join('');
             } else {
                 groupsBox.innerHTML = '';
                 $('#runwayGrid').innerHTML = looks.length ? looks.map(renderLook).join('') : (isAdmin && !globalState.liberado ? '<div class="col-span-full rounded-xl border border-fashion-700 bg-fashion-900/40 p-6 text-center text-sm text-gray-300">Nenhum look recebido nesta rodada até o momento. Os envios aparecerão aqui automaticamente.</div>' : '');
