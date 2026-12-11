@@ -1534,7 +1534,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 numSubmissoes: 1,
                 drawType: "none",
                 mandate: "👑 THE MARIA RULE: a mulher homenageada precisa realmente se chamar Maria. A escolha é livre, sem sorteio e sem lista restrita: Maria Antonieta, Maria Bonita, Maria Callas, Maria Bethânia, Maria Madalena, Maria da Penha, Maria Melilo ou qualquer outra Maria real ou fictícia. A imagem deve representar visualmente a Maria escolhida, não apenas uma modelo genérica com uma roupa inspirada nela. Crie um look completo e original de alta moda, sem fantasia histórica nem reprodução literal de figurinos existentes. Entregue 1 imagem gerada por IA, nome completo da Maria, título, conceito de até 500 caracteres (incluindo espaços). Os jurados avaliarão os cinco critérios oficiais, de 0 a 10 cada, até 50 pontos.",
-                extraField: { key: "nomeMaria", label: "✨ Nome completo da Maria escolhida", placeholder: "Ex.: Maria Bonita, Maria Callas, Maria Bethânia, Maria Melilo..." }
+                extraField: { key: "nomeMaria", type: "text", label: "Nome completo da Maria escolhida", placeholder: "Ex.: Maria Bonita ou Maria Bethânia" }
             },
             "theme_nature_brutal": {
                 id: "theme_nature_brutal",
@@ -1562,11 +1562,20 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 extraField: null
             }
         };
-    // Campos descritivos redundantes pertencem ao conceito (até 500 caracteres).
-    // Preservar escolhas estruturadas que afetam a mecânica, como o anão escolhido.
+    // Campos extras precisam de um tipo explícito para aparecer fora do conceito.
     Object.values(SEASON_THEMES).forEach(theme => {
-        if (theme.extraField && theme.extraField.type !== 'select') theme.extraField = null;
+        if (theme.extraField && !['select','text'].includes(theme.extraField.type)) theme.extraField = null;
     });
+    const fauMariaNameField=(theme,value='')=>{
+        if(theme?.extraField?.key!=='nomeMaria')return '';
+        const {label,placeholder}=theme.extraField;
+        return `<label class="block text-gray-300">${esc(label)}<input type="text" data-maria-name required class="mt-2 block w-full rounded border border-fashion-700 bg-fashion-950 p-3 text-white" placeholder="${esc(placeholder)}" value="${esc(value)}"></label>`;
+    };
+    const fauReadMariaName=form=>{
+        const name=form.querySelector('[data-maria-name]')?.value.trim();
+        if(!name)throw new Error('Informe o nome completo da Maria escolhida.');
+        return name;
+    };
     const fauUnrevealedChallengeCopy={
         theme_rest_in_style:/\s*(?:A produção revelará uma segunda etapa apenas depois da avaliação inicial|Depois do ranking, o Elimination Pool cria o próprio funeral sem branco, julgado pelos demais estilistas)\./gi,
         theme_tarantino:/\s*O twist será revelado pela produção depois das avaliações\./gi,
@@ -1732,7 +1741,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             return;
         }
         if(!slot.isConnected||globalState.rodada!==round)return;
-        if(!t.extraField&&!t.slotLabels&&!isDraw&&!faction&&!draw){slot.innerHTML='';return;}
+        const extraSelect=t.extraField?.type==='select'?t.extraField:null;
+        if(!extraSelect&&!t.slotLabels&&!isDraw&&!faction&&!draw){slot.innerHTML='';return;}
         const choice=()=>{
             if(isDraw&&!(Number(globalState.prazo)>now()))return '<p class="text-sm text-gray-300">O prazo de escolha foi encerrado.</p>';
             const groups=wedding?fauWeddingEnvelopeGroups.map(([key,label,pool])=>
@@ -1743,7 +1753,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             return `<div class="space-y-3">${groups}<p class="text-xs text-gray-300" data-envelope-status aria-live="polite">${faction?'':wedding?'0 de 3 envelopes selecionados.':'Selecione um envelope para confirmar.'}</p><button type="button" id="btnRevealTwist" class="w-full bg-fashion-gold text-black rounded px-4 py-3 text-sm font-bold disabled:opacity-50" disabled>${faction?'Selar minha escolha':wedding?'Confirmar envelopes':'Confirmar envelope'}</button></div>`;
         };
         slot.innerHTML=`<div class="bg-fashion-900 border border-fashion-gold/40 rounded-lg p-5 space-y-3">
-            ${t.extraField?`<label class="block text-xs text-gray-300">${esc(t.extraField.label)}<select id="themeExtraInput" class="block w-full bg-fashion-950 border border-fashion-700 rounded p-3 mt-2"><option value="">Escolha uma opção</option>${t.extraField.options.map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join('')}</select></label>`:''}
+            ${extraSelect?`<label class="block text-xs text-gray-300">${esc(extraSelect.label)}<select id="themeExtraInput" class="block w-full bg-fashion-950 border border-fashion-700 rounded p-3 mt-2"><option value="">Escolha uma opção</option>${extraSelect.options.map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join('')}</select></label>`:''}
             ${t.slotLabels?`<p class="text-xs text-fashion-gold">ENTREGAS: ${t.slotLabels.map(esc).join(' / ')}</p>`:''}
             ${isDraw?fauSealedEnvelopeHeading(t):''}
             ${draw?`<div class="border border-fashion-gold/50 rounded p-4 text-center"><p class="text-[10px] uppercase text-gray-400">${faction?'FACÇÃO CONFIRMADA':wedding?'ENVELOPES ABERTOS':'ENVELOPE ABERTO'}</p><strong class="text-fashion-gold">${esc(draw.value)}</strong>${faction?'<p class="mt-2 text-xs text-gray-300">Escolheu por engano? Fale com a Direção em particular.</p>':''}</div>`:isDraw||faction?choice():''}
@@ -2216,7 +2226,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         if(submit){submit.disabled=closed||submit.dataset.saving==='true';if(closed)submit.textContent=phase==='closed'?'PRAZO ENCERRADO · ENVIO BLOQUEADO':'AGUARDANDO ABERTURA';}
         document.querySelectorAll('#fauInlineEditHost button[type="submit"],#fauInlineEditHost [data-save-edit]').forEach(b=>{b.disabled=closed;});
         const form=document.getElementById('workroomFormModule');
-        if(form){form.querySelectorAll('input[type="file"],#lookTitleInput,#lookMemorialText').forEach(el=>{el.disabled=closed;});}
+        if(form){form.querySelectorAll('input[type="file"],#lookTitleInput,#lookMemorialText,[data-maria-name]').forEach(el=>{el.disabled=closed;});}
 
         if(fill){const elapsed = !deadline ? 0 : remaining<=0 ? 100 : remaining<=600 ? 97 : remaining<=3600 ? 90 : remaining<=86400 ? 75 : 30;fill.style.width=elapsed+'%';}
         // No repeated alarms or modal interruptions; changing the stage is visual only.
@@ -3870,6 +3880,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                                 <input id="lookTitleInput" maxlength="${LOOK_TITLE_MAX_LENGTH}" aria-label="Nome da criação (até ${LOOK_TITLE_MAX_LENGTH} caracteres)" class="w-full bg-fashion-950 border border-fashion-700 rounded p-2 text-white font-cinzel" placeholder="Ex: Sombra Abissal, Veludo Tóxico...">
                             </div>
 
+                            ${fauMariaNameField(getTheme())}
+
                             <div>
                                 <div class="flex flex-wrap justify-between items-center gap-2 mb-2">
                                     <label class="uppercase tracking-wider font-semibold text-gray-300">Conceito (até 500 caracteres)</label>
@@ -4003,12 +4015,13 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 const editBeauty=isBeautyWorkroom?await beautyState():null;
                 if(editBeauty && (editBeauty.phase==='exhibition'||(editBeauty.phase!=='first'&&Number(look.slot)===1)))throw new Error('Esta criação está lacrada.');
                 const editSecond=!!editBeauty&&Number(look.slot)===2;
+                const editTheme=getTheme();
                 const receivedConcept=editSecond?editBeauty.assignments?.find(a=>a.uid===currentUser.uid):null;
                 const host=document.getElementById('fauLookEditPanel');
                 if(host)host.remove();
                 const panel=document.createElement('section');panel.id='fauLookEditPanel';
                 panel.className='rounded-xl border border-fashion-gold bg-fashion-900 p-5 space-y-4';
-                panel.innerHTML=`<p class="text-[10px] text-fashion-gold tracking-widest">THE ALTERATION ROOM · LOOK ${esc(look.slot||1)}</p><h3 class="font-cinzel text-xl text-white">Editar entrega</h3><p class="text-xs text-gray-300">Suas alterações substituem a versão anterior. A imagem só muda se você escolher outra. Disponível até o encerramento da rodada.</p>${editSecond?`<section class="rounded-xl border border-fashion-gold/40 bg-fashion-950 p-4 space-y-2"><p class="text-xs text-fashion-gold uppercase tracking-widest">Your sealed concept</p><h4 class="font-cinzel text-white">${esc(receivedConcept?.title||"Conceito recebido")}</h4><p class="text-sm text-gray-200 whitespace-pre-wrap">${esc(receivedConcept?.concept||"Conceito indisponível. Consulte a produção.")}</p></section>`:""}<img src="${esc(look.url)}" alt="Imagem atual do look" class="max-h-60 w-full object-contain rounded bg-black"><label class="block text-xs text-gray-300">Substituir imagem (opcional · JPG, PNG ou WebP · até 5 MB)<input id="fauEditFile" type="file" accept="image/jpeg,image/png,image/webp" class="block w-full mt-2"></label><img id="fauEditPreview" alt="Prévia da nova imagem" class="hidden max-h-60 w-full object-contain rounded bg-black"><label class="block text-xs text-gray-300">Título (até 50 caracteres)<input id="fauEditTitle" maxlength="${LOOK_TITLE_MAX_LENGTH}" class="block w-full mt-2 p-3 bg-fashion-950 border border-fashion-700 rounded text-white" value="${esc(look.titulo||'')}"></label>${editSecond?"":`<label class="block text-xs text-gray-300">Conceito <span id="fauEditCount"></span><textarea id="fauEditConcept" maxlength="500" rows="4" class="block w-full mt-2 p-3 bg-fashion-950 border border-fashion-700 rounded text-white">${esc(look.mem||"")}</textarea></label>`}<div class="flex flex-wrap gap-2"><button type="button" id="fauEditSave" class="bg-fashion-gold text-black rounded px-4 py-3 font-bold text-xs">Salvar alterações</button><button type="button" id="fauEditCancel" class="border border-fashion-700 rounded px-4 py-3 text-xs">Cancelar</button></div><p id="fauEditStatus" class="text-xs text-gray-300" role="status"></p>`;
+                panel.innerHTML=`<p class="text-[10px] text-fashion-gold tracking-widest">THE ALTERATION ROOM · LOOK ${esc(look.slot||1)}</p><h3 class="font-cinzel text-xl text-white">Editar entrega</h3><p class="text-xs text-gray-300">Suas alterações substituem a versão anterior. A imagem só muda se você escolher outra. Disponível até o encerramento da rodada.</p>${editSecond?`<section class="rounded-xl border border-fashion-gold/40 bg-fashion-950 p-4 space-y-2"><p class="text-xs text-fashion-gold uppercase tracking-widest">Your sealed concept</p><h4 class="font-cinzel text-white">${esc(receivedConcept?.title||"Conceito recebido")}</h4><p class="text-sm text-gray-200 whitespace-pre-wrap">${esc(receivedConcept?.concept||"Conceito indisponível. Consulte a produção.")}</p></section>`:""}<img src="${esc(look.url)}" alt="Imagem atual do look" class="max-h-60 w-full object-contain rounded bg-black"><label class="block text-xs text-gray-300">Substituir imagem (opcional · JPG, PNG ou WebP · até 5 MB)<input id="fauEditFile" type="file" accept="image/jpeg,image/png,image/webp" class="block w-full mt-2"></label><img id="fauEditPreview" alt="Prévia da nova imagem" class="hidden max-h-60 w-full object-contain rounded bg-black"><label class="block text-xs text-gray-300">Título (até 50 caracteres)<input id="fauEditTitle" maxlength="${LOOK_TITLE_MAX_LENGTH}" class="block w-full mt-2 p-3 bg-fashion-950 border border-fashion-700 rounded text-white" value="${esc(look.titulo||'')}"></label>${fauMariaNameField(editTheme,look.themeExtra||'')}${editSecond?"":`<label class="block text-xs text-gray-300">Conceito <span id="fauEditCount"></span><textarea id="fauEditConcept" maxlength="500" rows="4" class="block w-full mt-2 p-3 bg-fashion-950 border border-fashion-700 rounded text-white">${esc(look.mem||"")}</textarea></label>`}<div class="flex flex-wrap gap-2"><button type="button" id="fauEditSave" class="bg-fashion-gold text-black rounded px-4 py-3 font-bold text-xs">Salvar alterações</button><button type="button" id="fauEditCancel" class="border border-fashion-700 rounded px-4 py-3 text-xs">Cancelar</button></div><p id="fauEditStatus" class="text-xs text-gray-300" role="status"></p>`;
                 const inlineHost=document.getElementById('fauInlineEditHost');
                 if(inlineHost){inlineHost.replaceChildren(panel);document.querySelectorAll('#fauInlineLookTabs [data-edit-look]').forEach(b=>{const active=b.dataset.editLook===look.id;b.classList.toggle('bg-fashion-gold',active);b.classList.toggle('text-black',active);});}
                 else {document.getElementById('workroomFormModule').after(panel);panel.scrollIntoView({behavior:'smooth',block:'start'});}
@@ -4024,6 +4037,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                     const button=panel.querySelector('#fauEditSave');if(button.disabled)return;
                     if(!(Number(globalState.prazo)>now()))throw new Error('O prazo de edição acabou.');
                     const title=panel.querySelector('#fauEditTitle').value.trim(),mem=editSecond?'':panel.querySelector('#fauEditConcept').value.trim(),file=panel.querySelector('#fauEditFile').files?.[0];
+                    const maria=editTheme?.extraField?.key==='nomeMaria'?fauReadMariaName(panel):null;
                     if(!title)throw new Error('Informe o título da criação.');
                     checkLookTitleLength(title);
                     if(!editSecond&&(!mem||mem.length>500))throw new Error('Informe um conceito de até 500 caracteres.');
@@ -4031,6 +4045,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                     button.disabled=true;button.textContent='SALVANDO...';
                     try{
                         const updates={titulo:title,...(editSecond?{}:{mem}),editedAt:firebase.firestore.FieldValue.serverTimestamp()};
+                        if(maria)updates.themeExtra=maria;
                         if(file)updates.url=await compressImageToBase64(file);
                         if(!(Number(globalState.prazo)>now()))throw new Error('O prazo terminou durante a edição. Nada foi salvo.');
                         const ref=db.doc(`looks/${look.id}`);
@@ -4134,7 +4149,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                     const needsDraw=themeHasDraw(theme)||theme?.drawType==='faction_choice';
                     const draw=needsDraw?await getPersonalTwist():null;
                     if(needsDraw&&!draw)throw new Error('Abra seu envelope antes de enviar o look.');
-                    const themeExtra=document.getElementById('themeExtraInput')?.value.trim()||'';
+                    const themeExtra=theme?.extraField?.key==='nomeMaria'?fauReadMariaName($('#workroomFormModule')):
+                        document.getElementById('themeExtraInput')?.value.trim()||'';
                     if(theme?.extraField&&!themeExtra)throw new Error('Preencha a exigência especial deste desafio.');
                     if(theme?.id==='theme_climate_chaos') {
                         if(!draw || draw.themeId!=='theme_climate_chaos' || !draw.value || !draw.value.includes(' + ')) throw new Error('Seu sorteio das duas estações está ausente ou inválido. Procure a produção.');
@@ -11790,13 +11806,15 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                     <label class="block text-sm">Foto (JPG, PNG ou WebP · até 5 MB)<input data-photo type="file" accept="image/jpeg,image/png,image/webp" class="block w-full mt-1 text-sm"></label>
                     <img data-preview alt="Prévia do look existente" class="hidden max-h-36 rounded object-contain" />
                     <label class="block text-sm">Título<input data-title maxlength="${LOOK_TITLE_MAX_LENGTH}" class="block w-full mt-1 bg-fashion-950 border border-fashion-700 rounded p-3 text-white" placeholder="Título da criação"></label>
+                    ${fauMariaNameField(theme)}
                     <label class="block text-sm">Conceito<textarea data-concept maxlength="500" rows="5" class="block w-full mt-1 bg-fashion-950 border border-fashion-700 rounded p-3 text-white" placeholder="Conceito do look"></textarea><span data-count class="text-xs text-gray-400">0/500</span></label>
                     <p class="text-xs text-gray-400">A produção pode enviar ou corrigir looks mesmo após o encerramento do prazo. Isso não reabre as entregas para os Designers.</p><p data-error role="alert" class="hidden text-sm text-red-300 border border-red-700 rounded p-3"></p>
                     <button data-save type="button" class="w-full bg-fashion-gold text-black font-bold rounded p-3">Salvar entrega</button>
                 </section>`;
                 document.body.appendChild(dialog);
                 const q=sel=>dialog.querySelector(sel);
-                const update=()=>{const slot=Number(q('[data-slot]').value)+1;const look=existing.find(l=>(Number(l.slot)||1)===slot);q('[data-title]').value=look?.titulo||'';q('[data-concept]').value=look?.mem||'';q('[data-photo]').value='';q('[data-preview]').classList.toggle('hidden',!look?.url);if(look?.url)q('[data-preview]').src=look.url;q('[data-count]').textContent=q('[data-concept]').value.length+'/500';};
+                const mariaInput=q('[data-maria-name]');
+                const update=()=>{const slot=Number(q('[data-slot]').value)+1;const look=existing.find(l=>(Number(l.slot)||1)===slot);q('[data-title]').value=look?.titulo||'';q('[data-concept]').value=look?.mem||'';if(mariaInput)mariaInput.value=look?.themeExtra||'';q('[data-photo]').value='';q('[data-preview]').classList.toggle('hidden',!look?.url);if(look?.url)q('[data-preview]').src=look.url;q('[data-count]').textContent=q('[data-concept]').value.length+'/500';};
                 q('[data-close]').onclick=()=>dialog.remove();q('[data-slot]').onchange=update;q('[data-concept]').oninput=()=>q('[data-count]').textContent=q('[data-concept]').value.length+'/500';update();
                 q('[data-save]').onclick=async()=>{
                     const save=q('[data-save]');if(save.disabled)return;const errorBox=q('[data-error]');errorBox.classList.add('hidden');errorBox.textContent='';
@@ -11805,6 +11823,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                         const previous=existing.find(l=>(Number(l.slot)||1)===slot);
                         const file=q('[data-photo]').files[0];
                         const title=q('[data-title]').value.trim();const concept=q('[data-concept]').value.trim();
+                        const maria=mariaInput?fauReadMariaName(dialog):null;
                         if(!title||!concept||(!file&&!previous?.url))throw new Error('Preencha foto, título e conceito.');
                         checkLookTitleLength(title);
                         if(file&&(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>5*1024*1024))throw new Error('Use JPG, PNG ou WebP de até 5 MB.');
@@ -11814,6 +11833,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                         const id=previous?.id||`${round}_${uid}_${slot-1}`;
                         const lookRef=db.doc(`looks/${id}`);
                         const data={uid,ate:name,rodada:round,themeId:theme?.id||globalState.themeId||null,slot,titulo:title,mem:concept,url:photo,t:previous?.t||now(),adminSubmitted:true,adminUpdatedAt:now()};
+                        if(maria)data.themeExtra=maria;
                         if(theme?.id==='theme_art_seduction'){
                             const element=await fauReadSeductionEnvelope({...data,twistValue:previous?.twistValue});
                             if(element)data.twistValue=element;
