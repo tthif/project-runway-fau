@@ -10080,6 +10080,14 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 if(twist?.phase!=='duel_ready'||!Array.isArray(twist.duel)||twist.duel.length!==2||new Set(twist.duel.map(x=>x.uid)).size!==2) throw new Error('Confirme os dois indicados do First Kill.');
                 poolToOpen=twist.duel.map(({uid,ate})=>({uid,ate}));
             }
+            let traitorsOpening = null;
+            if (opening && context.state.themeId==='theme_traitors' && !fauSalvationPoolReady(context.state.themeId,poolToOpen)) {
+                const activation=(await db.doc(`revelacoes_traitors/${context.round}`).get()).data();
+                if(!activation?.activated)throw new Error('Ative o Black Banquet antes de abrir a urna.');
+                if(context.state.elimTipo==='none'||context.state.naoEliminatoria||context.state.semEliminacao||(context.state.fase||'normal')!=='normal')throw new Error('Esta rodada não permite a urna comum.');
+                traitorsOpening=await computeTraitorsPool(await computeSeasonStandings());
+                poolToOpen=traitorsOpening.pool.map(({uid,ate})=>({uid,ate}));
+            }
             if (!globalState.urna && !fauSalvationPoolReady(globalState.themeId,poolToOpen)) {
                 const specialThemes = ['theme_traitors','theme_tarantino','theme_plaid_bay'];
                 if (specialThemes.includes(globalState.themeId) || globalState.fase !== 'normal' || globalState.elimTipo === 'none' || globalState.naoEliminatoria) {
@@ -10105,7 +10113,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                     if(!historicalPool.length||(!historicalPool.some(row=>row.qualification)&&poolToOpen.every(row=>row.qualification)))
                         tx.set(context.publicHistory,{eliminationPool:poolToOpen},{merge:true});
                 }
-                tx.update(roundStateRef,{urna:opening,salvationBallotVersion:(Number(state.salvationBallotVersion)||0)+1,...(opening?{berlinda:poolToOpen}:{})});
+                tx.update(roundStateRef,{urna:opening,salvationBallotVersion:(Number(state.salvationBallotVersion)||0)+1,...(opening?{berlinda:poolToOpen}:{}) ,...(traitorsOpening?{winUid:traitorsOpening.win.uid,traitorsImmunities:{round:String(context.round),uids:traitorsOpening.immuneUids}}:{})});
                 writeResultAudit(tx,auditRef,context,'ballot_visibility_changed',{open:opening});
             });
             showToast('Status da urna atualizado.');
