@@ -1633,6 +1633,12 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         return [metadata?.themeId,active].find(id=>Object.hasOwn(SEASON_THEMES,id))||
             fauThemeIdForRound(metadata?.rodada)||fauThemeIdForRound(round);
     };
+    const fauLookMariaName=look=>look&&fauRoundThemeId(look.rodada,look)==='theme_unica_maria'&&typeof look.themeExtra==='string'
+        ? look.themeExtra.trim() : '';
+    const fauMariaCaption=look=>{
+        const name=fauLookMariaName(look);
+        return name?`${name}\n\n`:'';
+    };
     // Rótulos editoriais: nunca usar o identificador técnico da rodada na interface.
     const fauRoundLabel = () => globalState?.rodada?fauRoundDisplayName():'AGUARDANDO A PRÓXIMA RODADA';
     const getTheme = () => SEASON_THEMES[globalState.themeId] || null;
@@ -3990,6 +3996,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const visibleMyLooks = allMyLooks.filter(l=>!isBeautyWorkroom || beautyReleased || l.rodada!==globalState.rodada || Number(l.slot||1)===1);
             $('#myLooksCount').textContent = `${visibleMyLooks.length} looks`;
             $('#myLooksArchiveGrid').innerHTML = visibleMyLooks.map(l => {
+                const maria=fauLookMariaName(l);
                 return `
                     <div class="bg-fashion-950 p-3 rounded border border-fashion-700 space-y-2">
                         <img src="${esc(l.url)}" class="w-full img-look rounded" alt="Criação da ${esc(fauRoundDisplayName(l.rodada,l))}" loading="lazy" decoding="async">
@@ -3997,6 +4004,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                             <span class="text-fashion-gold font-bold font-cinzel">${esc(fauRoundDisplayName(l.rodada,l))}${isBeautyWorkroom&&beautyReleased&&l.rodada===globalState.rodada?` · ${Number(l.slot)===2?'Another Point of View':'My Vision'}`:''}</span>
                             <span class="text-gray-400 font-cinzel">${esc(l.titulo || 'Look Sem Nome')}</span>
                         </div>
+                        ${maria?`<p class="text-xs text-fashion-gold break-words">Maria escolhida · ${esc(maria)}</p>`:''}
                         <p class="text-[10px] text-gray-400 line-clamp-2 italic">${esc(l.mem)}</p>
                         ${l.rodada===globalState.rodada && Number(globalState.prazo)>now() && (!beautyReleased || (beauty.phase==='assigned'&&Number(l.slot)===2)) ? `<button type="button" data-edit-look="${esc(l.id)}" class="w-full border border-fashion-gold/60 text-fashion-gold rounded p-2 font-semibold">✎ Editar entrega</button>` : ''}
                     </div>
@@ -6026,7 +6034,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         return `<section class="bg-fashion-950 border border-fashion-gold/40 rounded p-3 space-y-2">
           <p class="font-cinzel text-[10px] uppercase tracking-wider text-fashion-gold">✦ Creative Dossier — Especificações da Criação</p>
           ${twist?`<p class="text-xs text-white"><span class="text-gray-400">🎁 Sorteio:</span> ${esc(twist)}</p>`:''}
-          ${extra?`<p class="text-xs text-white"><span class="text-gray-400">${esc(label)}:</span> ${esc(extra)}</p>`:''}
+          ${extra?`<p ${fauLookMariaName(look)?'data-maria-reference':''} class="text-xs text-white break-words"><span class="text-gray-400">${esc(label)}:</span> <span>${esc(extra)}</span></p>`:''}
           ${finalDossier}
         </section>`;
     };
@@ -6618,7 +6626,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
           const viewer=document.createElement('div');
           viewer.className='fau-runway-lightbox fau-runway-viewer fixed inset-0 z-[100] bg-black/95 flex flex-col items-center justify-center p-3 md:p-8';
           viewer.setAttribute('role','dialog');viewer.setAttribute('aria-modal','true');viewer.setAttribute('aria-label','Editorial da passarela');
-          viewer.innerHTML=`<div class="fau-viewer-top"><span>PROJECT RUNWAY: FAU · THE RUNWAY</span><button type="button" data-viewer-close aria-label="Fechar editorial">✕ FECHAR</button></div><div class="fau-viewer-stage"><button type="button" data-viewer-prev aria-label="Look anterior">‹</button><img alt=""><button type="button" data-viewer-next aria-label="Próximo look">›</button></div><div class="fau-viewer-info" aria-live="polite"><span data-viewer-count></span><strong data-viewer-title></strong><h3 class="fau-viewer-look-title" data-viewer-look-title></h3><p data-viewer-concept></p></div>`;
+          viewer.innerHTML=`<div class="fau-viewer-top"><span>PROJECT RUNWAY: FAU · THE RUNWAY</span><button type="button" data-viewer-close aria-label="Fechar editorial">✕ FECHAR</button></div><div class="fau-viewer-stage"><button type="button" data-viewer-prev aria-label="Look anterior">‹</button><img alt=""><button type="button" data-viewer-next aria-label="Próximo look">›</button></div><div class="fau-viewer-info" aria-live="polite"><span data-viewer-count></span><strong data-viewer-title></strong><h3 class="fau-viewer-look-title" data-viewer-look-title></h3><p data-viewer-maria class="text-fashion-gold break-words" hidden></p><p data-viewer-concept></p></div>`;
           const picture=viewer.querySelector('img');
           const update=()=>{
             const active=images[index],card=active.closest('.bg-fashion-900')||active.closest('section');
@@ -6631,6 +6639,9 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const lookTitle=card?.querySelector('.fau-collection-title')?.textContent?.trim()||card?.querySelector('.font-cinzel.text-fashion-gold.font-bold')?.textContent?.trim()||'';
             const lookTitleNode=viewer.querySelector('[data-viewer-look-title]');
             lookTitleNode.textContent=lookTitle;lookTitleNode.hidden=!lookTitle;
+            const maria=card?.querySelector('[data-maria-reference]')?.textContent.trim()||'';
+            const mariaNode=viewer.querySelector('[data-viewer-maria]');
+            mariaNode.textContent=maria;mariaNode.hidden=!maria;
             viewer.querySelector('[data-viewer-concept]').textContent=card?.dataset.beautySource?`CONCEITO ORIGINAL — ${card.dataset.beautySource}\n\n${card.dataset.beautyConcept||concept}`:concept;
 
             viewer.querySelector('[data-viewer-prev]').disabled=images.length<2;
@@ -6735,7 +6746,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                     if(!faction)throw new Error('Não foi possível localizar a facção deste Designer. Confira a escolha no Black Banquet.');
                     factionLine=`${faction}\n\n`;
                 }
-                const caption=beautyShare?`*${runwayName(look)}*\n\n*${secondVision?'ANOTHER POINT OF VIEW':'MY VISION'}*\n\n_${look.titulo||'Nova criação'}_${secondVision?(sourceLook?`\n\nReleitura de _${sourceLook.titulo}_ — ${runwayName(sourceLook)}`:''):`\n\n${look.mem||''}`}`:`*${runwayName(look)}*\n\n${mutationLine}${envelope}${factionLine}_${look.titulo||'Nova criação'}_\n\n${look.mem||''}`;
+                const caption=beautyShare?`*${runwayName(look)}*\n\n*${secondVision?'ANOTHER POINT OF VIEW':'MY VISION'}*\n\n_${look.titulo||'Nova criação'}_${secondVision?(sourceLook?`\n\nReleitura de _${sourceLook.titulo}_ — ${runwayName(sourceLook)}`:''):`\n\n${look.mem||''}`}`:`*${runwayName(look)}*\n\n${mutationLine}${envelope}${factionLine}${fauMariaCaption(look)}_${look.titulo||'Nova criação'}_\n\n${look.mem||''}`;
                 if(navigator.share && navigator.canShare?.({files})){
                     try{
                         await navigator.share({files,text:caption});
@@ -9028,7 +9039,12 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
           const escAttr=x=>esc(String(x||''));
           const progressKey=`fau_broadcast_${round}`;
           let progress={};try{progress=JSON.parse(localStorage.getItem(progressKey)||'{}')||{}}catch(_){}
-          const broadcastLooks=(r)=>looks.filter(l=>(String(l.uid||'')===String(r.uid||'__sem_uid__')||String(l.ate||'').trim().toLocaleLowerCase('pt-BR')===String(r.ate||r.nome||'Designer').trim().toLocaleLowerCase('pt-BR'))&&(l.url||l.image||l.img||l.foto)).sort((a,b)=>Number(a.slot||1)-Number(b.slot||1));
+          const broadcastLooks=r=>looks.filter(l=>{
+            if(!(l.url||l.image||l.img||l.foto))return false;
+            if(l.uid&&r.uid&&String(l.uid)===String(r.uid))return true;
+            if(globalState.themeId==='theme_unica_maria'&&l.uid&&r.uid)return false;
+            return normalizedName(l.ate)===normalizedName(r.ate||r.nome||'Designer');
+          }).sort((a,b)=>Number(a.slot||1)-Number(b.slot||1));
           const dual=globalState.themeId==='theme_beauty_eye';
           const photoUrl=l=>l&&(l.url||l.image||l.img||l.foto)||'';
           const selectedLooks=r=>{const all=broadcastLooks(r);return dual?[all.find(l=>Number(l.slot||1)===1),all.find(l=>Number(l.slot)===2)].filter(Boolean):all.slice(0,1);};
@@ -9040,7 +9056,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const position=hasRank?(Number(r.pos||r.posicao)||index+1):null;
             const status=String(r.status||'').toUpperCase().replace(/\bTOP\b/g,'HIGH').replace(/^WIN.*$/,'WIN');
             const selected=selectedLooks(r),look=selected[0],photo=photoUrl(look);
-            const envelope=fauSeductionEnvelopeCaption(look).trim();
+            const reference=(fauMariaCaption(look)||fauSeductionEnvelopeCaption(look)).trim();
             const related=critiques.filter(c=>c.maison===name);
             const sorted=related.slice().sort(orderCritiques);
             const label=`${position?position+'º LUGAR — ':''}${name}`;
@@ -9051,7 +9067,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 <p class="text-xs text-fashion-gold">01 · ${dual?'DUAS CRIAÇÕES + LEGENDA':'CRIAÇÃO ENVIADA PELO DESIGNER + LEGENDA'}</p>${!hasRank?'<p class="text-xs text-amber-200">Prévia: posição e classificação aparecem quando as notas forem encerradas.</p>':''}
                 ${dual?`<div class="grid grid-cols-2 gap-2">${selected.map(l=>`<div><img src="${escAttr(photoUrl(l))}" class="w-full aspect-[3/4] object-contain rounded bg-black"><p class="text-xs text-fashion-gold font-semibold text-center mt-2 leading-tight">${lookLabel(l)}</p></div>`).join('')}</div>${selected.length!==2?'<p class="text-xs text-amber-200">Uma das criações está indisponível.</p>':''}`:photo?`<img src="${escAttr(photo)}" alt="Look de ${escAttr(name)}" loading="lazy" class="max-h-72 w-full object-contain rounded bg-black">`:'<p class="text-xs text-amber-200">Criação não encontrada nos envios desta rodada. Nenhuma foto de perfil será usada como substituta.</p>'}
                 <p class="text-sm font-semibold">${escAttr(label)}</p>
-                ${envelope?`<p class="text-sm text-fashion-gold">${escAttr(envelope)}</p>`:''}
+                ${reference?`<p class="text-sm text-fashion-gold break-words">${escAttr(reference)}</p>`:''}
                 <p class="text-sm italic text-gray-200 whitespace-pre-line">${escAttr(titlesFor(selected))}</p><p class="text-xs font-bold ${statusColor}">${escAttr(status||'CLASSIFICAÇÃO INDISPONÍVEL')}</p>
                 <div class="flex flex-wrap gap-2"><button type="button" data-broadcast-copy="${index}" class="border border-fashion-gold rounded px-3 py-2 text-xs">Copiar legenda</button>${(dual?selected.length===2:photo)?`<button type="button" data-broadcast-photo="${index}" class="border border-fashion-700 rounded px-3 py-2 text-xs">${dual?'Compartilhar montagem + legenda':'Compartilhar foto + legenda'}</button>`:''}<label class="text-xs flex items-center gap-2"><input type="checkbox" data-broadcast-done="${index}:foto" ${progress[`${index}:foto`]?'checked':''}> Enviado</label></div>
               </div>
@@ -9075,7 +9091,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const name=String(r.ate||r.nome||'Designer');
             const position=hasRank?(Number(r.pos)||i+1):null,status=String(r.status||'').toUpperCase();
             const selected=selectedLooks(r);
-            messages.push({key:`${i}:foto`,text:`*${position?position+'º LUGAR — ':''}${name.replace(/[*~_`]/g,' ')}*\n\n${fauSeductionEnvelopeCaption(selected[0])}${captionTitlesFor(selected)}${status?`\n\n*${status}*`:''}`});
+            messages.push({key:`${i}:foto`,text:`*${position?position+'º LUGAR — ':''}${name.replace(/[*~_`]/g,' ')}*\n\n${fauMariaCaption(selected[0])||fauSeductionEnvelopeCaption(selected[0])}${captionTitlesFor(selected)}${status?`\n\n*${status}*`:''}`});
             const related=critiques.filter(c=>c.maison===name).sort(orderCritiques);
             related.forEach((c,j)=>{
               const juror=isHostJuror(c)?'FAU':jurorName(c);
@@ -12808,7 +12824,7 @@ const root=document.getElementById('mainView');if(root)new MutationObserver(inst
 let dialog=null,previousFocus=null;
 function close(){if(!dialog)return;dialog.remove();dialog=null;document.removeEventListener('keydown',keys);if(previousFocus?.isConnected)previousFocus.focus();}
 function keys(e){if(e.key==='Escape'){e.preventDefault();close();}if(e.key==='Tab'&&dialog){e.preventDefault();dialog.querySelector('button')?.focus();}}
-function open(img){close();previousFocus=img;dialog=document.createElement('div');dialog.className='fau-jury-photo-dialog';dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('aria-label','Fotografia da criação ampliada');dialog.innerHTML='<div class="fau-jury-photo-panel"><div class="fau-jury-photo-head"><span>PROJECT RUNWAY: FAU · JURY VIEW</span><button type="button" aria-label="Fechar fotografia">✕ FECHAR</button></div><img alt="Fotografia da criação ampliada"></div>';const photo=dialog.querySelector('img');photo.src=img.currentSrc||img.src;photo.alt=img.alt||'Look para avaliação';const envelope=img.closest('.fau-jury-card')?.querySelector('[data-jury-envelope]');if(envelope)photo.before(envelope.cloneNode(true));dialog.querySelector('button').onclick=close;dialog.addEventListener('click',e=>{if(e.target===dialog)close();});document.body.appendChild(dialog);document.addEventListener('keydown',keys);dialog.querySelector('button').focus();}
+function open(img){close();previousFocus=img;dialog=document.createElement('div');dialog.className='fau-jury-photo-dialog';dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('aria-label','Fotografia da criação ampliada');dialog.innerHTML='<div class="fau-jury-photo-panel"><div class="fau-jury-photo-head"><span>PROJECT RUNWAY: FAU · JURY VIEW</span><button type="button" aria-label="Fechar fotografia">✕ FECHAR</button></div><img alt="Fotografia da criação ampliada"></div>';const photo=dialog.querySelector('img');photo.src=img.currentSrc||img.src;photo.alt=img.alt||'Look para avaliação';const envelope=img.closest('.fau-jury-card')?.querySelector('[data-jury-envelope],[data-maria-reference]');if(envelope)photo.before(envelope.cloneNode(true));dialog.querySelector('button').onclick=close;dialog.addEventListener('click',e=>{if(e.target===dialog)close();});document.body.appendChild(dialog);document.addEventListener('keydown',keys);dialog.querySelector('button').focus();}
 document.addEventListener('click',e=>{const img=e.target.closest?.('#juryCardsContainer img.img-look');if(!img)return;open(img);});
 document.addEventListener('keydown',e=>{if(e.key!=='Enter'&&e.key!==' ')return;const img=e.target.closest?.('#juryCardsContainer img.img-look');if(!img)return;e.preventDefault();open(img);});
 })();
