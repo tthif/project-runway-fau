@@ -7602,6 +7602,10 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             `<option value="${esc(theme.id)}"${theme.id===selected?' selected':''}>${esc(theme.label)}${theme.id===current?' · ATUAL':''}</option>`
         ).join('');
     };
+    const fauTop5IconRestrictedThemes=new Set(['theme_plaid_bay','theme_rest_in_style']);
+    const fauIconTop5Blocked=(state,id)=>fauTop5IconRestrictedThemes.has(id)&&Array.isArray(state.proxOpcoes)&&
+        state.proxOpcoes.some(option=>option.id===id&&option.blockedForTop5===true);
+    const fauIconTop5BlockedLabel='Indisponível para o Ícone no Top 5';
 
     // 8. DIREÇÃO EXECUTIVA (ADMIN MASTER)
     VIEWS.direcao = () => {
@@ -8053,6 +8057,12 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 const title=theme?.title||option?.nome||option?.title||g.proxTema?.nome||'';
                 if(selectedId){
                   body.innerHTML='<p class="text-[11px] uppercase tracking-widest text-fashion-gold mb-2">Tema escolhido</p><h3 class="font-cinzel text-2xl text-white">'+escapePreview(title||selectedId)+'</h3><p class="text-xs text-gray-400 mt-3">'+escapePreview(g.poderNome||'Ícone da Moda')+' · Escolha registrada'+(choice?.opcaoId?'':' / tema definido')+'</p>';
+                  if(fauIconTop5Blocked(g,selectedId)){
+                    const notice=document.createElement('p');
+                    notice.className='text-xs text-amber-200';
+                    notice.textContent=fauIconTop5BlockedLabel;
+                    body.append(notice);
+                  }
                 }else{
                   body.innerHTML='<p class="text-sm text-gray-300">'+(g.poderUid?'O Ícone da Moda ainda não escolheu o tema.':'A escolha ainda não foi aberta.')+'</p>';
                 }
@@ -10260,9 +10270,18 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         vaultRefresh().catch(e=>{if(vaultList.isConnected)vaultList.textContent='Não foi possível abrir o Vault: '+e.message});
         const btnPoderAbrir = $('#btnPoderAbrir');
         if (btnPoderAbrir) btnPoderAbrir.onclick = safeExec(async () => {
-            const available=await vaultPublic.where('used','==',false).get();
-            const opcoes=available.docs.filter(d=>SEASON_THEMES[d.id]).map(d=>({id:d.id}));
-            if(!opcoes.length)throw new Error('Cadastre temas disponíveis no The Theme Vault.');
+            const [available,cast]=await Promise.all([
+                vaultPublic.where('used','==',false).get(),
+                db.collection('perfis').where('role','==','estilista').get()
+            ]);
+            const active=cast.docs.filter(doc=>!doc.data().out&&!doc.data().disabled).length;
+            const top5=$('#newRoundPhase').value==='top5'||
+                ((!globalState.fase||globalState.fase==='normal')&&active===5);
+            const opcoes=available.docs.filter(d=>SEASON_THEMES[d.id]).map(d=>({
+                id:d.id,...(top5&&fauTop5IconRestrictedThemes.has(d.id)?{blockedForTop5:true}:{})
+            }));
+            const selectable=opcoes.filter(option=>!option.blockedForTop5).length;
+            if(!selectable)throw new Error(top5?'Cadastre uma pista elegível para a escolha do Ícone no Top 5.':'Cadastre temas disponíveis no The Theme Vault.');
             const standings = (await computeSeasonStandings()).sort((a, b) => b.rd - a.rd);
             const votes = await tallyVotes('veto');
             const cand = standings.filter(x => votes[x.uid]).sort((a, b) => (votes[b.uid] - votes[a.uid]) || (b.rd - a.rd) || (b.tot - a.tot));
@@ -10270,10 +10289,10 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const icone = cand[0] && !igual(cand[0], cand[1]) ? cand[0] : null;
             const dono = icone || standings[0];
             if (!dono) throw new Error('Não há estilistas ativos.');
-            if(!productionConfirm(`Abrir ${opcoes.length} pistas para ${dono.ate}? As fotografias são públicas, mas as pistas escritas e a escolha ficam restritas ao Ícone ou WIN autorizado.`))return;
+            if(!productionConfirm(`Abrir ${selectable} pistas para ${dono.ate}?${top5?' Fazenda e Rest in Style ficam bloqueados para esta escolha.':''} As fotografias são públicas, mas as pistas escritas e a escolha ficam restritas ao Ícone ou WIN autorizado.`))return;
             await db.doc('config/estado').set({proxOpcoes:opcoes,poderUid:dono.uid,poderNome:dono.ate,poderTipo:icone?'icone':'win',proxTema:null},{merge:true});
             const status = document.getElementById('poderStatus') || document.getElementById('fauIconChoiceStatusLine');
-            if(status) status.textContent=`${opcoes.length} temas disponíveis. Escolha aberta para ${dono.ate}.`;
+            if(status) status.textContent=`${selectable} temas disponíveis. Escolha aberta para ${dono.ate}.`;
             showToast(`The Icon's Choice aberto para ${dono.ate}.`);
         });
         const btnPoderVer = $('#btnPoderVer');
@@ -10288,6 +10307,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             box.innerHTML=`<div>🔒 ${esc(globalState.poderNome)} escolheu: <strong class="text-fashion-gold">${esc(t.title)}</strong></div><button id="btnPoderRevelar" class="px-3 py-2 rounded bg-fashion-gold text-black">🎭 THE RESULTS SHOW · Revelar tema</button>`;
             const btnPoderRevelar = $('#btnPoderRevelar');
             if (btnPoderRevelar) btnPoderRevelar.onclick=safeExec(async()=>{
+                if(fauIconTop5Blocked(globalState,id))throw new Error(fauIconTop5BlockedLabel);
                 if(!productionConfirm(`Revelar ${t.title} ao público? Esta ação encerra o segredo.`))return;
                 await db.doc('config/estado').set({proxTema:{nome:t.title,themeId:id}},{merge:true});
                 const themeSelect=$('#newThemeId'); if(themeSelect){themeSelect.value=id;themeSelect.dispatchEvent(new Event('change'));}
@@ -12205,7 +12225,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             else if(g.poderUid&&(g.proxOpcoes||[]).length){
                 html=`<div class="text-fashion-gold font-cinzel tracking-[.25em]">👑 THE ICON'S CHOICE</div><p class="text-gray-300 mt-2">${owner?'Você tem o poder. Explore as pistas e escolha o próximo desafio.':'O próximo desafio está nas mãos de '+esc(g.poderNome||'um estilista')+'. Qual pista será escolhida?'}</p>`;
                 if(owner&&chosen)html+='<p class="text-fashion-gold mt-3">🔒 Escolha registrada. Aguarde a revelação da produção.</p>';
-                html+=`<div class="grid grid-cols-2 sm:grid-cols-3 gap-3 mt-4">${g.proxOpcoes.map((o,i)=>`<div class="rounded-lg border border-fashion-gold/30 bg-fashion-950 overflow-hidden"><div class="aspect-[4/5] bg-fashion-900">${owner&&!chosen&&publicPhotos[o.id]?`<img src="${esc(publicPhotos[o.id])}" alt="Pista ${i+1}" class="w-full h-full object-cover">`:''}</div><div class="p-3 space-y-2"><strong class="block font-cinzel text-fashion-gold">MYSTERY ${String(i+1).padStart(2,'0')}</strong>${owner&&!chosen?`<p class="text-gray-300 text-xs">${esc(privateClues[o.id]||'Pista em preparação…')}</p><button data-op="${esc(o.id)}" class="w-full bg-fashion-gold text-black rounded py-2 font-semibold">Escolher esta pista</button>`:''}</div></div>`).join('')}</div>`;
+                html+=`<div class="grid grid-cols-2 sm:grid-cols-3 gap-3 mt-4">${g.proxOpcoes.map((o,i)=>`<div class="rounded-lg border border-fashion-gold/30 bg-fashion-950 overflow-hidden"><div class="aspect-[4/5] bg-fashion-900">${owner&&!chosen&&publicPhotos[o.id]?`<img src="${esc(publicPhotos[o.id])}" alt="Pista ${i+1}" class="w-full h-full object-cover">`:''}</div><div class="p-3 space-y-2"><strong class="block font-cinzel text-fashion-gold">MYSTERY ${String(i+1).padStart(2,'0')}</strong>${owner&&!chosen?`<p class="text-gray-300 text-xs">${esc(privateClues[o.id]||'Pista em preparação…')}</p><button data-op="${esc(o.id)}" ${o.blockedForTop5?'disabled':''} class="w-full bg-fashion-gold text-black rounded py-2 font-semibold disabled:opacity-60">${o.blockedForTop5?fauIconTop5BlockedLabel:'Escolher esta pista'}</button>`:''}</div></div>`).join('')}</div>`;
             }
             card.innerHTML=html;card.classList.toggle('hidden',!html);
         };
@@ -12238,7 +12258,9 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 clue.textContent=privateClues[id]||'Carregando pista…';
                 const btn=document.createElement('button');
                 btn.type='button';btn.className='w-full bg-fashion-gold text-black rounded-lg py-3 px-2 text-xs font-semibold';
-                btn.textContent='Escolher esta pista';
+                btn.disabled=fauIconTop5Blocked(globalState,id);
+                if(btn.disabled)btn.classList.add('opacity-60');
+                btn.textContent=btn.disabled?fauIconTop5BlockedLabel:'Escolher esta pista';
                 btn.addEventListener('click',async e=>{
                     e.preventDefault();e.stopPropagation();
                     const source=[...cardOriginalButtons()].find(b=>b.dataset.op===id);
@@ -12254,6 +12276,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const b=e.target.closest('[data-op]');if(!b)return;
             if(chosen||!currentUser||globalState.poderUid!==currentUser.uid||globalState.proxTema){showToast('Escolha indisponível ou já lacrada.');return;}
             const o=(globalState.proxOpcoes||[]).find(x=>x.id===b.dataset.op);if(!o)return;
+            if(fauIconTop5Blocked(globalState,o.id)){showToast(fauIconTop5BlockedLabel);return;}
             if(window.fauVaultUsedIds?.().has(String(o.id))){showToast('Esta pista já foi utilizada e não pode ser escolhida.');return;}
             if(!confirm('Confirmar esta pista? Sua escolha será definitiva e o tema continuará secreto até a produção revelar.'))return;
             try{
@@ -12268,6 +12291,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                     if(String(state.rodada)!==String(round)||state.poderUid!==uid||state.proxTema)throw new Error('O poder de escolha não está disponível para este Designer.');
                     if(profile.role!=='estilista'||profile.out||profile.disabled)throw new Error('Este perfil não pode escolher o tema.');
                     if(!Array.isArray(state.proxOpcoes)||!state.proxOpcoes.some(item=>item.id===optionId))throw new Error('Esta pista não está disponível.');
+                    if(fauIconTop5Blocked(state,optionId))throw new Error(fauIconTop5BlockedLabel);
                     const publicTheme=await tx.get(db.collection('theme_vault_public').doc(optionId));
                     if(publicTheme.exists&&publicTheme.data()?.used===true)throw new Error('Esta pista já foi utilizada.');
                     tx.set(choiceRef,{rodada:round,uid,opcaoId:optionId,t:Date.now()});
