@@ -1388,7 +1388,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 numSubmissoes: 2,
                 slotLabels: ["Slot 1 — OLD SUPREME · The Reigning Queen", "Slot 2 — NEXT SUPREME · The Heir Apparent"],
                 drawType: "none",
-                mandate: "👑 TWO SUPREMES, ONE THRONE: crie duas identidades igualmente poderosas. Envie Old Supreme e Next Supreme com título editorial, conceito da relação entre elas (até 500 caracteres).",
+                mandate: "👑 TWO SUPREMES, ONE THRONE: crie duas identidades igualmente poderosas. Envie duas imagens identificadas como Old Supreme e Next Supreme, um único título e um conceito de até 500 caracteres para a dupla.",
                 extraField: null
             },
             "theme_plaid_bay": {
@@ -1600,6 +1600,10 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         const legacy=Object.hasOwn(fauUnrevealedChallengeCopy,themeId)?fauUnrevealedChallengeCopy[themeId]:null;
         if(!legacy)return copy;
         const briefing=copy.replace(legacy,'').trim();
+        if(themeId==='theme_next_supreme'){
+            return briefing.replace('Envie Old Supreme e Next Supreme com título editorial, conceito da relação entre elas (até 500 caracteres).',
+                'Envie duas imagens identificadas como Old Supreme e Next Supreme, um único título e um conceito de até 500 caracteres para a dupla.');
+        }
         return themeId==='theme_rest_in_style'
             ?briefing.replace(/Primeiro, um funeral sem preto\./gi,SEASON_THEMES.theme_rest_in_style.subtitle)
             :briefing;
@@ -2230,9 +2234,11 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         const closed=phase==='closed'||phase==='unset';
         const submit=document.getElementById('btnSubmitLook');
         if(submit){submit.disabled=closed||submit.dataset.saving==='true';if(closed)submit.textContent=phase==='closed'?'PRAZO ENCERRADO · ENVIO BLOQUEADO':'AGUARDANDO ABERTURA';}
+        const submitSupremes=document.getElementById('btnSubmitSupremes');
+        if(submitSupremes)submitSupremes.disabled=closed||submitSupremes.dataset.saving==='true';
         document.querySelectorAll('#fauInlineEditHost button[type="submit"],#fauInlineEditHost [data-save-edit]').forEach(b=>{b.disabled=closed;});
         const form=document.getElementById('workroomFormModule');
-        if(form){form.querySelectorAll('input[type="file"],#lookTitleInput,#lookMemorialText,[data-maria-name]').forEach(el=>{el.disabled=closed;});}
+        if(form){form.querySelectorAll('input[type="file"],#lookTitleInput,#lookMemorialText,[data-maria-name],[data-supreme-title],[data-supreme-concept]').forEach(el=>{el.disabled=closed;});}
 
         if(fill){const elapsed = !deadline ? 0 : remaining<=0 ? 100 : remaining<=600 ? 97 : remaining<=3600 ? 90 : remaining<=86400 ? 75 : 30;fill.style.width=elapsed+'%';}
         // No repeated alarms or modal interruptions; changing the stage is visual only.
@@ -3438,6 +3444,38 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
     // TEST LAB: admin-only, read-only preview using the same Workroom markup and mutation panel.
     // No globalState mutation, no Firebase writes, no impersonation of Designer accounts.
     const fauTestLabState={themeId:'w01_first_garment',envelope:null,mutationIndex:null,draw:null,released:false,wedding:{},selectedEnvelope:null,selectedCharacter:'',phaseTwo:false,restaVotes:[],restaTurn:0,supremeVotes:{},restChoice:null};
+    const fauSupremeSlots=['Old Supreme','Next Supreme'];
+    const fauSupremeForm=(looks=[],preview=false)=>{
+      const bySlot=new Map(looks.map(look=>[Number(look.slot),look]));
+      const shared=bySlot.get(1)||bySlot.get(2);
+      return `<section class="bg-fashion-900 border border-fashion-gold/40 rounded-xl p-5 space-y-5">
+        <div><h3 class="font-cinzel text-2xl text-white">${shared?'Editar entrega':'Envie suas criações'}</h3><p class="text-sm text-gray-300 mt-2">Envie as duas imagens com um título e um conceito para a dupla.</p></div>
+        ${fauSupremeSlots.map((name,i)=>{
+          const existing=bySlot.get(i+1);
+          return `<fieldset class="min-w-0 border border-fashion-700 rounded-xl p-3 space-y-3"><legend class="font-cinzel text-fashion-gold px-2">${name}</legend>
+            <label class="block text-sm text-gray-300">${existing?'Substituir imagem de ':'Fotografia de '}${name}<input data-supreme-file="${i}" type="file" accept="image/jpeg,image/png,image/webp" class="block min-w-0 w-full mt-2 bg-fashion-950 border border-fashion-700 rounded p-2 text-white"></label>
+            <div data-supreme-preview="${i}" ${existing?.url?'':'hidden'}><img ${existing?.url?`src="${esc(existing.url)}"`:''} alt="Prévia de ${name}" class="max-h-64 w-full object-contain rounded"><p class="text-xs text-gray-400 mt-1">${existing?.url?'Imagem enviada':''}</p></div>
+          </fieldset>`;
+        }).join('')}
+        <label class="block text-sm text-gray-300">Título da dupla<input data-supreme-title maxlength="${LOOK_TITLE_MAX_LENGTH}" class="block w-full mt-2 bg-fashion-950 border border-fashion-700 rounded p-3 text-white" value="${esc(shared?.titulo||'')}"></label>
+        <label class="block text-sm text-gray-300">Conceito da dupla (até 500 caracteres)<span data-supreme-counter class="block text-xs text-gray-400 text-right">${(shared?.mem||'').length} / 500</span><textarea data-supreme-concept maxlength="500" rows="5" class="block w-full mt-2 bg-fashion-950 border border-fashion-700 rounded p-3 text-white">${esc(shared?.mem||'')}</textarea></label>
+        <button type="button" ${preview?'data-lab-submit':'id="btnSubmitSupremes"'} class="w-full bg-fashion-gold text-black font-semibold py-3 rounded uppercase tracking-widest text-xs">${shared?'Salvar alterações':'Enviar as duas Supremas'}</button>
+      </section>`;
+    };
+    const fauSupremeImageAllowed=file=>['image/jpeg','image/png','image/webp'].includes(file.type)&&file.size<=5*1024*1024;
+    const fauBindSupremeForm=host=>{
+      const concept=host.querySelector('[data-supreme-concept]');
+      concept.oninput=()=>{host.querySelector('[data-supreme-counter]').textContent=`${concept.value.length} / 500`;};
+      host.querySelectorAll('[data-supreme-file]').forEach(input=>input.onchange=()=>{
+        const file=input.files?.[0],preview=host.querySelector(`[data-supreme-preview="${input.dataset.supremeFile}"]`);
+        const image=preview.querySelector('img'),message=preview.querySelector('p');
+        if(!file)return;
+        if(!fauSupremeImageAllowed(file)){input.value='';showToast('Use JPG, PNG ou WebP de até 5 MB.');return;}
+        const url=URL.createObjectURL(file);
+        image.onload=image.onerror=()=>URL.revokeObjectURL(url);
+        image.src=url;message.textContent=file.name;preview.hidden=false;
+      });
+    };
     // Conceito demonstrativo isolado: não expõe looks reais nem interfere no sorteio da produção.
     function fauLabBeautyConcept(){
       return {title:'O Peso do Invisível',concept:'Para mim, a beleza nasce do que permanece quando retiramos as aparências. A criação traduz memórias e marcas do tempo em uma presença que não pede permissão para existir.'};
@@ -3508,7 +3546,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
           <section class="fau-submission-suite" aria-label="Envio do desafio">
           <div id="personalTwistSlot">${fauLabTwist(theme)}</div>
           <div id="fauMutationModule">${isMutation?fauMutationPanel(fauTestLabState.envelope?{envelope:fauTestLabState.envelope,mutationIndex:fauTestLabState.mutationIndex,mutationVersion:2}:null,false):''}</div>
-          <div id="workroomFormModule" class="space-y-5">${visibleSlots.map(slot=>`<div class="bg-fashion-900 border border-fashion-700 p-6 rounded-lg space-y-6"><div class="space-y-3"><h3 class="font-cinzel text-2xl text-white">Envie seu look</h3></div>${theme.id==='theme_beauty_eye'&&!fauTestLabState.phaseTwo?'':`<div class="border-b border-fashion-700 pb-3"><h3 class="font-cinzel text-lg text-white font-normal">${theme.slotLabels?.[slot-1] ? esc(theme.slotLabels[slot-1]) : 'Look '+slot+(count>1?' de '+count:'')}</h3></div>`}
+          <div id="workroomFormModule" class="space-y-5">${theme.id==='theme_next_supreme'?fauSupremeForm([],true):visibleSlots.map(slot=>`<div class="bg-fashion-900 border border-fashion-700 p-6 rounded-lg space-y-6"><div class="space-y-3"><h3 class="font-cinzel text-2xl text-white">Envie seu look</h3></div>${theme.id==='theme_beauty_eye'&&!fauTestLabState.phaseTwo?'':`<div class="border-b border-fashion-700 pb-3"><h3 class="font-cinzel text-lg text-white font-normal">${theme.slotLabels?.[slot-1] ? esc(theme.slotLabels[slot-1]) : 'Look '+slot+(count>1?' de '+count:'')}</h3></div>`}
           <div class="space-y-4 text-xs"><div><label class="block text-gray-300 mb-1 uppercase tracking-wider font-semibold">Fotografia do look</label><input type="file" data-lab-look-file="${slot}" accept="image/jpeg,image/png,image/webp" class="w-full bg-fashion-950 border border-fashion-700 rounded p-2 text-white"><p class="text-[11px] text-gray-400 mt-2">Selecione uma imagem JPG, PNG ou WebP com até 5 MB. Você poderá conferir a prévia antes de entregar.</p></div><div data-lab-preview="${slot}" class="hidden rounded-xl border border-fashion-gold/40 bg-fashion-950 p-3 space-y-2"><p class="text-[10px] tracking-widest text-fashion-gold">YOUR LOOK · FILE READY</p><img class="max-h-64 w-full object-contain rounded" alt="Prévia do look"></div>
           <div><label class="uppercase tracking-wider font-semibold text-gray-300 block mb-1">Nome da Criação</label><input class="w-full bg-fashion-950 border border-fashion-700 rounded p-2 text-white font-cinzel" placeholder="Ex: Sombra Abissal, Veludo Tóxico..."></div>${fauMariaNameField(theme)}<div><div class="flex flex-wrap justify-between items-center gap-2 mb-2"><label class="uppercase tracking-wider font-semibold text-gray-300">Conceito (até 500 caracteres)</label><span data-lab-chars="${slot}" class="text-gray-500 font-mono text-xs whitespace-nowrap">0 / 500</span></div><textarea data-lab-concept="${slot}" maxlength="500" rows="9" class="w-full bg-fashion-950 border border-fashion-700 rounded p-2 text-white" placeholder="Explique a inspiração, a narrativa e a conexão com a assinatura do seu Designer..."></textarea></div><button data-lab-submit="${slot}" type="button" class="w-full bg-fashion-gold text-black font-semibold py-3 rounded uppercase tracking-widest text-xs">Enviar</button></div></div>`).join('')}</div>
           </section>
@@ -3535,6 +3573,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
       const labReset=document.getElementById('fauLabDrawReset');if(labReset)labReset.onclick=()=>{fauTestLabState.draw=null;fauTestLabState.released=false;fauTestLabState.wedding={};fauTestLabState.selectedEnvelope=null;VIEWS.testlab();};
       document.querySelectorAll('[data-lab-concept]').forEach(el=>el.oninput=()=>{document.querySelector(`[data-lab-chars="${el.dataset.labConcept}"]`).textContent=el.value.length+' / 500';});
       if(theme.id==='theme_beauty_eye'&&fauTestLabState.phaseTwo)document.querySelector('[data-lab-concept="2"]')?.parentElement.setAttribute('hidden','');
+      if(theme.id==='theme_next_supreme')fauBindSupremeForm($('#workroomFormModule'));
       document.querySelectorAll('[data-lab-submit]').forEach(el=>el.onclick=()=>showToast(theme.id==='theme_next_supreme'?'TEST LAB · As duas Supremas são enviadas juntas no Workroom real. Nenhum dado foi gravado.':'TEST LAB · Envio demonstrativo. Nada foi gravado.'));
       document.querySelectorAll('[data-lab-look-file]').forEach(el=>el.onchange=()=>{const file=el.files?.[0],box=document.querySelector(`[data-lab-preview="${el.dataset.labLookFile}"]`);if(!file){box.classList.add('hidden');return;}if(file.size>5*1024*1024){showError('O arquivo deve ter no máximo 5 MB.');el.value='';return;}const url=URL.createObjectURL(file);box.querySelector('img').src=url;box.classList.remove('hidden');box.querySelector('img').onload=()=>URL.revokeObjectURL(url);});
       document.querySelectorAll('#fauMutationModule [data-mutation-envelope]').forEach(b=>b.onclick=()=>{const n=Number(b.dataset.mutationEnvelope);if(!confirm(`Abrir envelope ${String(n).padStart(2,'0')} no TEST LAB?`))return;fauTestLabState.envelope=n;fauTestLabState.mutationIndex=fauMutationShuffle()[n-1];VIEWS.testlab();});
@@ -3845,7 +3884,14 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             }
             if (renderVersion !== workroomRenderVersion || !document.getElementById('workroomFormModule')) return;
             const formSlot = $('#workroomFormModule');
-            if (beauty?.phase==='exhibition' && currentRoundLooks.length<requiredLooks) { formSlot.innerHTML='<p>Exposição autorizada. Entregas encerradas.</p>'; } else if (beauty && currentRoundLooks.length===1 && beauty.phase==='assigned' && !beautyAssignment) {
+            if(getTheme()?.id==='theme_next_supreme'){
+                if(Number(globalState.prazo)>now()){
+                    formSlot.innerHTML=fauSupremeForm(currentRoundLooks);
+                    fauBindSupremeForm(formSlot);
+                }else{
+                    formSlot.innerHTML='<p class="text-sm text-gray-300">O prazo de entrega foi encerrado. Confira suas imagens em Meus looks.</p>';
+                }
+            } else if (beauty?.phase==='exhibition' && currentRoundLooks.length<requiredLooks) { formSlot.innerHTML='<p>Exposição autorizada. Entregas encerradas.</p>'; } else if (beauty && currentRoundLooks.length===1 && beauty.phase==='assigned' && !beautyAssignment) {
                 formSlot.innerHTML = `<section class="rounded-xl border border-fashion-gold/40 bg-fashion-950 p-4 space-y-3" role="status">
                     <h3 class="font-cinzel text-white">Conceito da releitura</h3>
                     <p class="text-sm text-amber-200">${beauty.envelopeUnavailable?'Não foi possível consultar seu envelope agora.':'Seu envelope ainda não aparece nesta conta.'} Se o aviso continuar, peça à produção para conferir seu cadastro e o envelope já sorteado.</p>
@@ -3965,31 +4011,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 $('#lookMemorialText').oninput = e => {
                     $('#charCounter').textContent = `${e.target.value.length} / 500 letras`;
                 };
-                // THE NEXT SUPREME: duas entregas na mesma etapa, com confirmação única.
-                if (getTheme()?.id === 'theme_next_supreme' && currentRoundLooks.length === 0) {
-                    const supremeFields = [
-                      ['OLD SUPREME', 'THE REIGNING QUEEN'],
-                      ['NEXT SUPREME', 'THE HEIR APPARENT']
-                    ];
-                    formSlot.innerHTML = `<section class="bg-fashion-900 border border-fashion-gold/40 rounded-xl p-5 space-y-5">
-                      <div><p class="text-[10px] tracking-widest text-fashion-gold">THE NEXT SUPREME · OLD vs NEXT</p><h3 class="font-cinzel text-2xl text-white mt-2">Duas Supremas. Um trono.</h3><p class="text-sm text-gray-300 mt-2">Envie as duas criações juntas. Cada uma precisa de sua própria fotografia, título e conceito.</p></div>
-                      ${supremeFields.map(([name,subtitle],i)=>`<fieldset class="border border-fashion-700 rounded-xl p-4 space-y-4"><legend class="font-cinzel text-fashion-gold px-2">LOOK 0${i+1} — ${name}</legend><p class="text-xs text-gray-400">${subtitle}</p>
-                        <label class="block text-xs text-gray-300 uppercase tracking-wider">Fotografia do look<input data-supreme-file="${i}" type="file" accept="image/jpeg,image/png,image/webp" class="block w-full mt-2 bg-fashion-950 border border-fashion-700 rounded p-2 text-white"></label>
-                        <div data-supreme-preview="${i}" class="hidden"><img alt="Prévia de ${name}" class="max-h-64 w-full object-contain rounded"><p class="text-xs text-gray-400 mt-1"></p></div>
-                        <label class="block text-xs text-gray-300 uppercase tracking-wider">Nome da criação<input data-supreme-title="${i}" maxlength="${LOOK_TITLE_MAX_LENGTH}" class="block w-full mt-2 bg-fashion-950 border border-fashion-700 rounded p-3 text-white" placeholder="Título de ${name}"></label>
-                        <label class="block text-xs text-gray-300 uppercase tracking-wider">Conceito (até 500 caracteres)<span data-supreme-counter="${i}" class="float-right">0 / 500</span><textarea data-supreme-concept="${i}" maxlength="500" rows="5" class="block w-full mt-2 bg-fashion-950 border border-fashion-700 rounded p-3 text-white" placeholder="Conceito de ${name}"></textarea></label>
-                      </fieldset>`).join('')}
-                      <button type="button" id="btnSubmitSupremes" class="w-full bg-fashion-gold text-black font-semibold py-3 rounded uppercase tracking-widest text-xs">ENVIAR AS DUAS SUPREMAS</button>
-                    </section>`;
-                    formSlot.querySelectorAll('[data-supreme-concept]').forEach(el=>el.addEventListener('input',()=>{formSlot.querySelector(`[data-supreme-counter="${el.dataset.supremeConcept}"]`).textContent=`${el.value.length} / 500`;}));
-                    formSlot.querySelectorAll('[data-supreme-file]').forEach(el=>el.addEventListener('change',()=>{
-                      const file=el.files?.[0],wrap=formSlot.querySelector(`[data-supreme-preview="${el.dataset.supremeFile}"]`);
-                      if(wrap.dataset.url){URL.revokeObjectURL(wrap.dataset.url);delete wrap.dataset.url;}
-                      wrap.classList.add('hidden');if(!file)return;
-                      if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>5*1024*1024){el.value='';showToast('Use JPG, PNG ou WebP de até 5 MB.');return;}
-                      const url=URL.createObjectURL(file);wrap.dataset.url=url;wrap.querySelector('img').src=url;wrap.querySelector('p').textContent=`${file.name} · ${(file.size/1048576).toFixed(2)} MB`;wrap.classList.remove('hidden');
-                    }));
-                }
+
             }
 
             fauUpdateClock();
@@ -3997,6 +4019,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             $('#myLooksCount').textContent = `${visibleMyLooks.length} looks`;
             $('#myLooksArchiveGrid').innerHTML = visibleMyLooks.map(l => {
                 const maria=fauLookMariaName(l);
+                const supreme=fauRoundThemeId(l.rodada,l)==='theme_next_supreme'?fauSupremeSlots[Number(l.slot)-1]:'';
                 return `
                     <div class="bg-fashion-950 p-3 rounded border border-fashion-700 space-y-2">
                         <img src="${esc(l.url)}" class="w-full img-look rounded" alt="Criação da ${esc(fauRoundDisplayName(l.rodada,l))}" loading="lazy" decoding="async">
@@ -4004,9 +4027,10 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                             <span class="text-fashion-gold font-bold font-cinzel">${esc(fauRoundDisplayName(l.rodada,l))}${isBeautyWorkroom&&beautyReleased&&l.rodada===globalState.rodada?` · ${Number(l.slot)===2?'Another Point of View':'My Vision'}`:''}</span>
                             <span class="text-gray-400 font-cinzel">${esc(l.titulo || 'Look Sem Nome')}</span>
                         </div>
+                        ${supreme?`<p class="text-xs text-fashion-gold">${supreme}</p>`:''}
                         ${maria?`<p class="text-xs text-fashion-gold break-words">Maria escolhida · ${esc(maria)}</p>`:''}
                         <p class="text-[10px] text-gray-400 line-clamp-2 italic">${esc(l.mem)}</p>
-                        ${l.rodada===globalState.rodada && Number(globalState.prazo)>now() && (!beautyReleased || (beauty.phase==='assigned'&&Number(l.slot)===2)) ? `<button type="button" data-edit-look="${esc(l.id)}" class="w-full border border-fashion-gold/60 text-fashion-gold rounded p-2 font-semibold">✎ Editar entrega</button>` : ''}
+                        ${l.rodada===globalState.rodada && getTheme()?.id!=='theme_next_supreme' && Number(globalState.prazo)>now() && (!beautyReleased || (beauty.phase==='assigned'&&Number(l.slot)===2)) ? `<button type="button" data-edit-look="${esc(l.id)}" class="w-full border border-fashion-gold/60 text-fashion-gold rounded p-2 font-semibold">✎ Editar entrega</button>` : ''}
                     </div>
                 `;
             }).join('') || '<div class="col-span-full text-center text-gray-500 py-4">Seu Designer ainda não enviou looks.</div>';
@@ -4094,38 +4118,60 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             if (target.id === 'btnSubmitSupremes') {
                 if(getTheme()?.id!=='theme_next_supreme')throw new Error('Entrega disponível somente em THE NEXT SUPREME.');
                 if(!Number(globalState.prazo)||now()>=Number(globalState.prazo))throw new Error('O prazo de entrega está encerrado.');
-                const existing=allMyLooks.filter(l=>l.rodada===globalState.rodada);
-                if(existing.length)throw new Error('Já existem entregas nesta rodada. Atualize os looks pelo painel de edição ou procure a produção.');
-                const inputs=[0,1].map(i=>({file:document.querySelector(`[data-supreme-file="${i}"]`)?.files?.[0],title:document.querySelector(`[data-supreme-title="${i}"]`)?.value.trim(),concept:document.querySelector(`[data-supreme-concept="${i}"]`)?.value.trim()}));
-                for(let i=0;i<2;i++){
-                    const v=inputs[i];if(!v.file||!v.title||!v.concept)throw new Error(`Preencha foto, título e conceito da ${i?'NEXT':'OLD'} SUPREME.`);
-                    if(!['image/jpeg','image/png','image/webp'].includes(v.file.type)||v.file.size>5*1024*1024)throw new Error('Cada fotografia deve ser JPG, PNG ou WebP de até 5 MB.');
-                    checkLookTitleLength(v.title);
-                    if(v.concept.length>500)throw new Error('O conceito deve ter até 500 caracteres.');
-                }
-                const button=document.getElementById('btnSubmitSupremes');
-                if(!button||button.disabled)throw new Error('Envio em andamento.');
-                button.disabled=true;button.textContent='ENVIANDO AS DUAS SUPREMAS...';
+                const round=globalState.rodada,uid=currentUser.uid,ate=currentUser.ate;
+                const form=$('#workroomFormModule');
+                const title=form.querySelector('[data-supreme-title]').value.trim();
+                const concept=form.querySelector('[data-supreme-concept]').value.trim();
+                if(!title)throw new Error('Informe um título para a dupla.');
+                if(!concept||concept.length>500)throw new Error('Informe um conceito de até 500 caracteres para a dupla.');
+                checkLookTitleLength(title);
+                const existing=allMyLooks.filter(look=>look.rodada===round);
+                const submission=fauSupremeSlots.map((name,i)=>{
+                    const previous=existing.find(look=>Number(look.slot)===i+1);
+                    const file=form.querySelector(`[data-supreme-file="${i}"]`).files?.[0];
+                    if(!file&&!previous?.url)throw new Error(`Selecione a imagem de ${name}.`);
+                    if(file&&!fauSupremeImageAllowed(file))throw new Error('Cada fotografia deve ser JPG, PNG ou WebP de até 5 MB.');
+                    return {file,previous,slot:i+1,ref:db.doc(`looks/${previous?.id||`${round}_${uid}_${i}`}`)};
+                });
+                const button=target;
+                if(button.disabled)return;
+                button.dataset.saving='true';
+                button.disabled=true;button.textContent='SALVANDO AS DUAS SUPREMAS…';
                 try{
-                    showToast('Otimizando as duas fotografias...');
-                    const photos=[];for(const item of inputs)photos.push(await compressImageToBase64(item.file));
-                    if(now()>=Number(globalState.prazo))throw new Error('TIME IS UP · O prazo terminou durante o envio.');
-                    const round=globalState.rodada;
-                    const uid=currentUser.uid;
-                    const batch=db.batch();
-                    inputs.forEach((item,i)=>{
-                        const id=`${round}_${uid}_${i}`;
-                        batch.set(db.doc(`looks/${id}`),{uid,ate:currentUser.ate,rodada:round,themeId:'theme_next_supreme',slot:i+1,twistValue:null,beautySourceUid:null,themeExtra:'',finaleMeta:null,titulo:item.title,url:photos[i],mem:item.concept,t:now()});
-                        batch.set(db.doc(`envios/${id}`),{rodada:round,uid});
+                    const photos=await Promise.all(submission.map(item=>item.file?compressImageToBase64(item.file):null));
+                    await db.runTransaction(async tx=>{
+                        const [state,...saved]=await Promise.all([
+                            tx.get(db.doc('config/estado')), ...submission.filter(item=>item.previous).map(item=>tx.get(item.ref))
+                        ]);
+                        const latest=state.data()||{};
+                        if(auth.currentUser?.uid!==uid||String(latest.rodada)!==String(round)||latest.themeId!=='theme_next_supreme')
+                            throw new Error('A sessão ou a rodada mudou. Reabra o Workroom.');
+                        if(!Number(latest.prazo)||now()>=Number(latest.prazo))throw new Error('O prazo de entrega foi encerrado.');
+                        if(saved.some(snapshot=>!snapshot.exists||snapshot.data().uid!==uid||String(snapshot.data().rodada)!==String(round)))
+                            throw new Error('Sua entrega mudou em outra sessão. Reabra o Workroom.');
+                        submission.forEach((item,i)=>{
+                            const fields={titulo:title,mem:concept};
+                            if(item.previous){
+                                tx.update(item.ref,{...fields,...(photos[i]?{url:photos[i]}:{}),editedAt:firebase.firestore.FieldValue.serverTimestamp()});
+                            }else{
+                                tx.set(item.ref,{uid,ate,rodada:round,themeId:'theme_next_supreme',slot:item.slot,twistValue:null,beautySourceUid:null,themeExtra:'',finaleMeta:null,...fields,url:photos[i],t:now()});
+                                tx.set(db.doc(`envios/${item.ref.id}`),{rodada:round,uid});
+                            }
+                        });
                     });
-                    await batch.commit();
-                    void requestWorkroomCounterRefresh(String(round), `${round}_${uid}_0`);
-                    showToast('OLD SUPREME e NEXT SUPREME recebidas! MAKE IT WORK!');
-                }catch(error){button.disabled=false;button.textContent='TENTAR ENVIAR AS DUAS SUPREMAS';throw error;}
+                    if(submission.some(item=>!item.previous))void requestWorkroomCounterRefresh(String(round),submission[0].ref.id);
+                    showToast(existing.length?'Entrega das duas Supremas atualizada!':'Old Supreme e Next Supreme recebidas!');
+                    if(button.isConnected)navigate('work');
+                }finally{
+                    delete button.dataset.saving;
+                    button.textContent=existing.length?'Salvar alterações':'Enviar as duas Supremas';
+                    fauUpdateClock();
+                }
                 return;
             }
 
             if (target.id === 'btnSubmitLook') {
+                if(getTheme()?.id==='theme_next_supreme')throw new Error('Envie as duas Supremas juntas.');
                 if (!Number(globalState.prazo) || now() >= Number(globalState.prazo)) throw new Error('O prazo de entrega está encerrado.');
                 const file = $('#lookFileInput').files[0];
                 const lookTitle = $('#lookTitleInput').value.trim();
