@@ -1795,23 +1795,23 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
     // IMPORTANTE: rest_avaliacoes é um júri especial de eliminação. Nunca integrar à coleção 'avaliacoes' ou ao acumulado.
     const REST_SPECIAL_VOTES_COLLECTION = 'rest_avaliacoes';
     const restCriteria = ['Criatividade e originalidade','Conceito e narrativa','Qualidade visual','Styling e composição','Interpretação do desafio'];
-    const supremeRef = () => db.doc(`supreme_etapas/${globalState.rodada}`);
+    const supremeRef = (round=globalState.rodada) => db.doc(`supreme_etapas/${round}`);
     const supremeState = async () => (await supremeRef().get()).data() || {phase:'submissions'};
-    const supremeVotes = async () => {
-        const snap=await db.collection('supreme_votos').where('rodada','==',globalState.rodada || 'sem-rodada').get();
+    const supremeVotes = async round => {
+        const snap=await db.collection('supreme_votos').where('rodada','==',round).get();
         return snap.docs.map(d=>d.data());
     };
-    const supremeBallotDesk = async () => {
+    const supremeBallotDesk = async (round=globalState.rodada) => {
         if(!isAdmin)throw new Error('Apuração restrita à produção.');
         const [lookSnap,profileSnap,votes]=await Promise.all([
-            db.collection('looks').where('rodada','==',globalState.rodada).get(),
-            db.collection('perfis').where('role','==','estilista').get(),supremeVotes()
+            workroomRoundLooks(round).get(),
+            db.collection('perfis').where('role','==','estilista').get(),supremeVotes(round)
         ]);
         const eligible=profileSnap.docs.filter(d=>!d.data().out&&!d.data().disabled).map(d=>({uid:d.id,ate:d.data().ate||d.id}));
         if(eligible.length<2)throw new Error('A Supreme Vote precisa de pelo menos dois Designers ativos.');
         const ids=new Set(eligible.map(row=>row.uid));
         const looks=lookSnap.docs.map(doc=>doc.data());
-        const missingLooks=eligible.filter(row=>![1,2].every(slot=>looks.some(l=>l.uid===row.uid&&Number(l.slot)===slot)));
+        const missingLooks=eligible.filter(row=>![1,2].every(slot=>looks.some(l=>l.uid===row.uid&&Number(l.slot)===slot&&l.url)));
         const ballots=new Map();
         for(const vote of votes){
             if(!ids.has(vote.voterUid)||!ids.has(vote.targetUid)||vote.voterUid===vote.targetUid||![1,2].includes(vote.slot))continue;
@@ -1832,41 +1832,44 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             return {...row,old,next,slot:old>next?1:next>old?2:null};
         });
     };
-    const supremeTieRef = (uid) => db.doc(`supreme_desempates/${globalState.rodada}_${uid}`);
-    const supremeResolveTies = async (results,votes) => {
-        const tied=results.filter(r=>!r.slot);
-        if(!tied.length) return results.map(r=>({...r,decidedBy:'majority'}));
-        const [standings,icons]=await Promise.all([computeSeasonStandings({allowIncomplete:true}),tallyVotes('veto')]);
-        const iconEntries=Object.entries(icons).filter(([,n])=>n>0);
-        let iconUid=null;
-        if(iconEntries.length){
-            const max=Math.max(...iconEntries.map(([,n])=>n));
-            const contenders=iconEntries.filter(([,n])=>n===max).map(([uid])=>uid);
-            if(contenders.length===1) iconUid=contenders[0];
-            else {
-                const ranked=contenders.map(uid=>standings.find(x=>x.uid===uid));
-                if(ranked.every(row=>row?.rd!==null&&Number.isFinite(row?.rd))){
-                    ranked.sort((a,b)=>b.rd-a.rd||b.tot-a.tot);
-                    if(ranked.length===1||ranked[0].rd!==ranked[1].rd||ranked[0].tot!==ranked[1].tot) iconUid=ranked[0].uid;
-                }
-            }
+    const supremeTieRef = (uid,round=globalState.rodada) => db.doc(`supreme_desempates/${round}_${uid}`);
+    const supremePendingRef = (uid,round=globalState.rodada) => db.doc(`supreme_pendencias/${round}_${uid}`);
+    const supremePreviousDeciders = async context => {
+        const previous=Object.hasOwn(context.state,'previousRound')
+            ? String(context.state.previousRound||'')
+            : String((await db.doc('ranking_publico/atual').get()).data()?.rodada||'');
+        if(!previous||previous===context.round)return {iconUid:null,winUid:null};
+        const [titles,rank]=await Promise.all([
+            db.doc(`fau_titulos_publicos/${previous}`).get(),
+            db.doc(`ranking_historico_publico/${previous}`).get()
+        ]);
+        const title=titles.data(),ranking=rank.data();
+        let rows=ranking?.published!==false&&Array.isArray(ranking?.rows)&&ranking.rows.length?ranking.rows:null;
+        if(!rows){
+            const internal=(await db.doc(`ranking_historico/${previous}`).get()).data();
+            if(internal?.published===true&&Array.isArray(internal.rows))rows=internal.rows;
         }
-        const win=standings.filter(row=>Number.isFinite(row.rd)&&!row.pending).sort((a,b)=>b.rd-a.rd||b.tot-a.tot)[0];
-        return Promise.all(results.map(async r=>{
-            if(r.slot) return {...r,decidedBy:'majority'};
-            const iconVote=votes.find(v=>v.targetUid===r.uid&&v.voterUid===iconUid);
-            if(iconVote) return {...r,slot:iconVote.slot,decidedBy:'Ícone da Moda',deciderUid:iconUid};
-            const winVote=votes.find(v=>v.targetUid===r.uid&&v.voterUid===win?.uid);
-            if(winVote) return {...r,slot:winVote.slot,decidedBy:'WIN',deciderUid:win.uid};
-            const own=await supremeTieRef(r.uid).get();
-            if(own.exists&&[1,2].includes(own.data().slot)) return {...r,slot:own.data().slot,decidedBy:'próprio Designer',deciderUid:r.uid};
-            return {...r,decidedBy:'pending_self'};
-        }));
+        const winners=(rows||[]).filter(row=>fauArchiveIsWinner(row.status));
+        return {iconUid:title?.published===true?title.icon||null:null,winUid:winners.length===1?winners[0].uid||null:null};
     };
-    const supremeOwnTieStatus = async () => {
-        const snap=await supremeTieRef(currentUser.uid).get();
-        const pending=await db.doc(`supreme_pendencias/${globalState.rodada}_${currentUser.uid}`).get();
-        return pending.exists&&pending.data().pending&&!snap.exists?{decidedBy:'pending_self'}:null;
+    const supremeResolveTies = async (results,votes,round,{iconUid=null,winUid=null}={}) =>
+        Promise.all(results.map(async row=>{
+            if(row.slot)return {...row,decidedBy:'Maioria'};
+            const iconVote=votes.find(vote=>vote.targetUid===row.uid&&vote.voterUid===iconUid);
+            if(iconVote)return {...row,slot:iconVote.slot,decidedBy:'Ícone da rodada anterior'};
+            const winVote=votes.find(vote=>vote.targetUid===row.uid&&vote.voterUid===winUid);
+            if(winVote)return {...row,slot:winVote.slot,decidedBy:'WIN da rodada anterior'};
+            const own=(await supremeTieRef(row.uid,round).get()).data();
+            if(own?.uid===row.uid&&String(own.rodada)===String(round)&&[1,2].includes(own.slot)){
+                return {...row,slot:own.slot,decidedBy:'Escolha do Designer'};
+            }
+            return {...row,decidedBy:'pending_self'};
+        }));
+    const supremeOwnTieStatus = async (round,uid,tieVersion) => {
+        const [own,pending]=await Promise.all([supremeTieRef(uid,round).get(),supremePendingRef(uid,round).get()]);
+        const request=pending.data();
+        return request?.pending===true&&request.uid===uid&&String(request.round)===String(round)&&
+            request.tieVersion===tieVersion&&!own.exists;
     };
     // A FAZENDA: ALL STARS — corrente pública somente após a ativação explícita.
     const restaRef = () => db.doc(`resta_um/${globalState.rodada}`);
@@ -3864,20 +3867,38 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 }
             }
             if(globalState.themeId==='theme_next_supreme') {
+                $('#fauSupremeOwnTie')?.remove();
                 const ss=await supremeState();
-                if(ss.phase==='closed') {
-                    const mine=await supremeOwnTieStatus();
-                    if(mine && mine.decidedBy==='pending_self') {
+                if(ss.phase==='closed'&&ss.tiesPrepared) {
+                    const round=String(globalState.rodada),uid=currentUser.uid;
+                    if(await supremeOwnTieStatus(round,uid,ss.tieVersion) && renderVersion===workroomRenderVersion) {
                         const tieBox=document.createElement('section');
+                        tieBox.id='fauSupremeOwnTie';
                         tieBox.className='bg-fashion-950 border border-fashion-gold rounded-lg p-5 mb-5 space-y-3';
                         tieBox.innerHTML=`<h3 class="font-cinzel text-fashion-gold">👑 THE FINAL SAY · YOUR CROWN</h3><p class="text-xs text-gray-300">A votação terminou empatada. O Ícone da Moda e o WIN não conseguiram desempatar sua disputa. Você decide qual Suprema continuará.</p><div class="flex gap-2"><button data-own-supreme="1" class="bg-fashion-gold text-black px-4 py-2 rounded">OLD SUPREME</button><button data-own-supreme="2" class="bg-fashion-gold text-black px-4 py-2 rounded">NEXT SUPREME</button></div>`;
                         document.querySelector('#workroomFormModule').before(tieBox);
                         tieBox.querySelectorAll('[data-own-supreme]').forEach(btn=>btn.onclick=safeExec(async()=>{
-                            if((await supremeState()).phase!=='closed') throw new Error('A decisão já foi encerrada.');
                             const slot=Number(btn.dataset.ownSupreme);
-                            if(!productionConfirm('Confirmar sua escolha definitiva?')) return;
-                            await supremeTieRef(currentUser.uid).set({uid:currentUser.uid,rodada:globalState.rodada,slot,decidedAt:firebase.firestore.FieldValue.serverTimestamp()});
-                            showToast('Sua decisão foi registrada em sigilo.');navigate('work');
+                            if(![1,2].includes(slot)||!window.confirm(`Confirmar ${fauSupremeSlots[slot-1]} como sua escolha definitiva?`))return;
+                            const tie=supremeTieRef(uid,round);
+                            await db.runTransaction(async tx=>{
+                                const [season,step,pending,own]=await Promise.all([
+                                    tx.get(db.doc('config/estado')),tx.get(supremeRef(round)),
+                                    tx.get(supremePendingRef(uid,round)),tx.get(tie)
+                                ]);
+                                const state=season.data(),request=pending.data();
+                                if(auth.currentUser?.uid!==uid||!isCastVoter()||String(state?.rodada)!==round||
+                                    state.themeId!=='theme_next_supreme'||step.data()?.phase!=='closed'||
+                                    !step.data()?.tiesPrepared){
+                                    throw new Error('O desempate foi encerrado ou a rodada mudou.');
+                                }
+                                if(request?.pending!==true||request.uid!==uid||String(request.round)!==round||
+                                    request.tieVersion!==step.data().tieVersion||own.exists){
+                                    throw new Error('Seu desempate já foi registrado ou está indisponível.');
+                                }
+                                tx.set(tie,{uid,rodada:round,slot,decidedAt:firebase.firestore.FieldValue.serverTimestamp()});
+                            });
+                            showToast('Sua escolha foi registrada em sigilo.');navigate('work');
                         }));
                     }
                 }
@@ -4294,6 +4315,16 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         };
         const safeRefreshWorkroom = () => refreshWorkroomUI().catch(showWorkroomError);
         if(isBeautyWorkroom) sub(beautyRef(),snap=>{const phase=snap.data()?.phase||'first';if(observedBeautyPhase!==phase){observedBeautyPhase=phase;if(looksLoaded)safeRefreshWorkroom();}});
+        if(globalState.themeId==='theme_next_supreme'){
+            let tieAvailable=false;
+            sub(supremeRef(),snap=>{
+                const step=snap.data();
+                const available=step?.phase==='closed'&&step.tiesPrepared;
+                if(tieAvailable===!!available)return;
+                tieAvailable=!!available;
+                if(looksLoaded)safeRefreshWorkroom();
+            });
+        }
         const waitingHost = document.getElementById('workroomFormModule');
         if(waitingHost) waitingHost.innerHTML = '<section class="border border-fashion-gold/40 bg-fashion-900 rounded-xl p-5 text-sm text-gray-300" role="status">Preparando seu ateliê e conferindo suas entregas…</section>';
         const looksQuery = db.collection('looks').where('uid', '==', currentUser.uid);
@@ -7899,7 +7930,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
 
                 <div class="bg-fashion-900 border border-fashion-700 p-6 rounded-lg space-y-4">
                     <h3 class="font-cinzel text-white text-base">Mesa de Apuração & Decisões</h3>
-                    <div class="space-y-4"><section class="rounded-xl border border-fashion-700 bg-fashion-950 p-4 space-y-3"><div><h4 class="font-cinzel text-fashion-gold">⚖️ Apuração oficial</h4><p class="text-xs text-gray-400">O fluxo principal da rodada, na ordem em que a produção normalmente utiliza.</p></div><div class="flex flex-wrap gap-2"><button id="btnApurarRanking" class="bg-fashion-800 hover:bg-fashion-700 border border-fashion-600 text-white px-3 py-1.5 rounded text-xs">1. Calcular Notas</button><button id="btnPublishRunway" class="bg-fashion-800 hover:bg-fashion-700 border border-fashion-600 text-fashion-gold px-3 py-1.5 rounded text-xs">2. Publicar na Passarela</button><button id="btnApurarTribunal" class="bg-fashion-800 hover:bg-fashion-700 border border-fashion-600 text-white px-3 py-1.5 rounded text-xs">3. Votos do Elenco</button><button id="btnApurarBerlinda" class="bg-fashion-800 hover:bg-fashion-700 border border-fashion-600 text-white px-3 py-1.5 rounded text-xs">4. Apurar Eliminação</button></div></section><section class="rounded-xl border border-fashion-700 bg-fashion-950 p-4 space-y-3"><div><h4 class="font-cinzel text-fashion-gold">🎭 Twist da rodada</h4><p class="text-xs text-gray-400">Somente os controles da dinâmica ativa são exibidos. Outras semanas ficam fora da mesa.</p></div><div id="fauActiveTwistControls" class="flex flex-wrap gap-2">${/traitor|banquet/i.test(globalState.themeId||'') ? `<button id="btnPreviewBanquet" class="bg-amber-950 hover:bg-amber-900 border border-fashion-gold text-fashion-gold px-3 py-1.5 rounded text-xs">🏰 Dossiê do Black Banquet</button><button type="button" id="btnPreviewTraitorsPool" aria-controls="fauPreviewViewer" aria-pressed="false" class="bg-fashion-800 border border-fashion-gold/60 text-fashion-gold px-3 py-1.5 rounded text-xs">Prévia do Elimination Pool</button><button id="btnAttendanceBanquet" class="bg-fashion-800 border border-fashion-700 text-white px-3 py-1.5 rounded text-xs">📋 Conferir ausências</button><button id="btnActivateBanquet" class="bg-fashion-gold text-black px-3 py-1.5 rounded text-xs font-bold">🗡️ Ativar twist após entregas</button><button id="btnRevealBanquet" class="bg-fashion-800 border border-fashion-700 text-white px-3 py-1.5 rounded text-xs">🗡️ Revelar facções</button>` : ''}${/plaid|fazenda/i.test(globalState.themeId||'') ? `<button id="btnRestaStart" class="bg-fashion-gold text-black px-3 py-1.5 rounded text-xs">🤠 Iniciar Resta Um</button><button id="btnRestaPreview" class="bg-fashion-800 text-fashion-gold border border-fashion-gold/40 px-3 py-1.5 rounded text-xs">📋 Dossiê Resta Um</button><button id="btnRestaPublish" class="bg-fashion-red text-white px-3 py-1.5 rounded text-xs">⚖️ Confirmar Bottom 3</button>` : ''}${/supreme/i.test(globalState.themeId||'') ? `<button id="btnSupremeOpen" class="bg-fashion-gold text-black px-3 py-1.5 rounded text-xs">👑 Abrir Supreme Vote</button><button id="btnSupremeClose" class="bg-fashion-800 border border-fashion-gold/40 text-fashion-gold px-3 py-1.5 rounded text-xs">🔒 Encerrar votação</button><button id="btnSupremePreview" class="bg-fashion-800 border border-fashion-gold/40 text-fashion-gold px-3 py-1.5 rounded text-xs">📋 Dossiê Supreme</button><button id="btnSupremePublish" class="bg-fashion-gold text-black px-3 py-1.5 rounded text-xs">🏆 Confirmar Supremas vencedoras</button>` : ''}${/tarantino/i.test(globalState.themeId||'') ? `<button id="btnTarantinoPreview" class="bg-fashion-800 border border-fashion-gold/40 text-fashion-gold px-3 py-1.5 rounded text-xs">🎬 Dossiê Double Kill</button><button id="btnTarantinoFirst" class="bg-fashion-red text-white px-3 py-1.5 rounded text-xs">☠️ Confirmar First Kill</button><button id="btnTarantinoFinal" class="bg-fashion-red text-white px-3 py-1.5 rounded text-xs">🔫 Apurar Last Stand</button>` : ''}${/rest_in_style|funeral/i.test(globalState.themeId||'') ? `<button id="btnRestActivate" class="bg-fashion-gold text-black px-3 py-1.5 rounded text-xs font-bold">⚰️ Convocar Bottom 3</button><button id="btnRestJudge" class="bg-fashion-800 border border-fashion-gold/40 text-fashion-gold px-3 py-1.5 rounded text-xs">🕯️ Abrir julgamento</button><button id="btnRestVerdict" class="bg-fashion-800 border border-fashion-gold/40 text-fashion-gold px-3 py-1.5 rounded text-xs">🔒 Apurar funeral</button><button id="btnRestEliminate" class="bg-fashion-red text-white px-3 py-1.5 rounded text-xs">🪦 Confirmar último adeus</button>` : ''}${/beauty_is_in|beauty_eye/i.test(globalState.themeId||'') ? `<div id="beautyDesk" class="w-full space-y-3"><p class="text-fashion-gold font-cinzel text-xl">The Beauty Control Room</p><p class="text-xs text-gray-400">Controle privado · entregas, envelopes e julgamento independentes da passarela.</p><div id="beautyDeskStatus" class="text-sm"></div><div class="grid grid-cols-1 sm:grid-cols-2 gap-2"><button id="btnBeautyJury1" class="border border-fashion-gold rounded p-3 text-xs">01 · Liberar julgamento My Vision</button><button id="btnBeautyAssign" class="bg-fashion-gold text-black rounded p-3 text-xs">02 · Preparar sorteio</button><button id="btnBeautyJury2" class="border border-purple-400 rounded p-3 text-xs">03 · Liberar julgamento Another Point of View</button><button id="btnBeautyOpen" class="border border-fashion-gold rounded p-3 text-xs">04 · Autorizar exposição</button></div><button id="btnBeautyPreview" class="border border-fashion-600 rounded p-2 text-xs">Atualizar dossiê de conceitos</button><div id="beautyDeskDetails" class="space-y-2"></div></div>` : ''}</div><p id="fauTwistEmpty" class="text-xs text-gray-400">Apenas a dinâmica desta rodada aparece aqui. Se não houver twist especial, siga a apuração oficial.</p></section><section class="rounded-xl border border-fashion-700 bg-fashion-950 p-4 space-y-3"><div><h4 class="font-cinzel text-fashion-gold">🏁 Semifinal e encerramento</h4><p class="text-xs text-gray-400">Disponível quando a temporada chega às decisões finais.</p></div><div class="flex flex-wrap gap-2"><button id="btnCalcTop5" class="bg-fashion-800 hover:bg-fashion-700 border border-fashion-gold text-fashion-gold px-3 py-1.5 rounded text-xs">5. Top 5 ➔ Top 3</button></div></section><section class="rounded-xl border border-fashion-700 bg-fashion-950 p-4 space-y-3"><div><h4 class="font-cinzel text-fashion-gold">📚 Arquivos e ferramentas</h4><p class="text-xs text-gray-400">Consultas confidenciais, backup e comunicados.</p></div><div class="flex flex-wrap gap-2"><button id="btnJuryArchives" class="bg-fashion-800 hover:bg-fashion-700 border border-fashion-gold/60 text-fashion-gold px-3 py-1.5 rounded text-xs">⚖️ Judges’ Archives & Season Secrets</button><button id="btnLiveVoting" class="bg-fashion-800 hover:bg-fashion-700 border border-fashion-gold text-fashion-gold px-3 py-1.5 rounded text-xs font-bold">LIVE RESULTS · Central de Apuração</button><button id="btnAuditLogs" class="bg-fashion-800 hover:bg-fashion-700 border border-fashion-600 text-white px-3 py-1.5 rounded text-xs">🗃️ Voting Archives</button><button id="btnHallOfFame" class="bg-fashion-800 hover:bg-fashion-700 border border-fashion-gold text-fashion-gold px-3 py-1.5 rounded text-xs font-bold"><i class="fa-solid fa-trophy"></i> Hall da Fama</button><button id="btnExportJSON" class="bg-fashion-800 hover:bg-fashion-700 border border-fashion-600 text-white px-3 py-1.5 rounded text-xs">Backup (JSON)</button><button id="btnLiveBroadcast" class="bg-fashion-gold text-black px-3 py-1.5 rounded text-xs font-bold uppercase"><i class="fa-solid fa-tv"></i> Tela de Anúncio</button><button id="btnWppDispatch" class="bg-green-800 hover:bg-green-700 text-white px-3 py-1.5 rounded text-xs font-bold"><i class="fa-brands fa-whatsapp"></i> Comunicado WhatsApp</button></div></section></div>
+                    <div class="space-y-4"><section class="rounded-xl border border-fashion-700 bg-fashion-950 p-4 space-y-3"><div><h4 class="font-cinzel text-fashion-gold">⚖️ Apuração oficial</h4><p class="text-xs text-gray-400">O fluxo principal da rodada, na ordem em que a produção normalmente utiliza.</p></div><div class="flex flex-wrap gap-2"><button id="btnApurarRanking" class="bg-fashion-800 hover:bg-fashion-700 border border-fashion-600 text-white px-3 py-1.5 rounded text-xs">1. Calcular Notas</button><button id="btnPublishRunway" class="bg-fashion-800 hover:bg-fashion-700 border border-fashion-600 text-fashion-gold px-3 py-1.5 rounded text-xs">2. Publicar na Passarela</button><button id="btnApurarTribunal" class="bg-fashion-800 hover:bg-fashion-700 border border-fashion-600 text-white px-3 py-1.5 rounded text-xs">3. Votos do Elenco</button><button id="btnApurarBerlinda" class="bg-fashion-800 hover:bg-fashion-700 border border-fashion-600 text-white px-3 py-1.5 rounded text-xs">4. Apurar Eliminação</button></div></section><section class="rounded-xl border border-fashion-700 bg-fashion-950 p-4 space-y-3"><div><h4 class="font-cinzel text-fashion-gold">🎭 Twist da rodada</h4><p class="text-xs text-gray-400">Somente os controles da dinâmica ativa são exibidos. Outras semanas ficam fora da mesa.</p></div><div id="fauActiveTwistControls" class="flex flex-wrap gap-2">${/traitor|banquet/i.test(globalState.themeId||'') ? `<button id="btnPreviewBanquet" class="bg-amber-950 hover:bg-amber-900 border border-fashion-gold text-fashion-gold px-3 py-1.5 rounded text-xs">🏰 Dossiê do Black Banquet</button><button type="button" id="btnPreviewTraitorsPool" aria-controls="fauPreviewViewer" aria-pressed="false" class="bg-fashion-800 border border-fashion-gold/60 text-fashion-gold px-3 py-1.5 rounded text-xs">Prévia do Elimination Pool</button><button id="btnAttendanceBanquet" class="bg-fashion-800 border border-fashion-700 text-white px-3 py-1.5 rounded text-xs">📋 Conferir ausências</button><button id="btnActivateBanquet" class="bg-fashion-gold text-black px-3 py-1.5 rounded text-xs font-bold">🗡️ Ativar twist após entregas</button><button id="btnRevealBanquet" class="bg-fashion-800 border border-fashion-700 text-white px-3 py-1.5 rounded text-xs">🗡️ Revelar facções</button>` : ''}${/plaid|fazenda/i.test(globalState.themeId||'') ? `<button id="btnRestaStart" class="bg-fashion-gold text-black px-3 py-1.5 rounded text-xs">🤠 Iniciar Resta Um</button><button id="btnRestaPreview" class="bg-fashion-800 text-fashion-gold border border-fashion-gold/40 px-3 py-1.5 rounded text-xs">📋 Dossiê Resta Um</button><button id="btnRestaPublish" class="bg-fashion-red text-white px-3 py-1.5 rounded text-xs">⚖️ Confirmar Bottom 3</button>` : ''}${globalState.themeId==='theme_next_supreme'?'<div id="fauSupremeDesk" tabindex="-1" class="w-full min-w-0 space-y-3"></div>':''}${/tarantino/i.test(globalState.themeId||'') ? `<button id="btnTarantinoPreview" class="bg-fashion-800 border border-fashion-gold/40 text-fashion-gold px-3 py-1.5 rounded text-xs">🎬 Dossiê Double Kill</button><button id="btnTarantinoFirst" class="bg-fashion-red text-white px-3 py-1.5 rounded text-xs">☠️ Confirmar First Kill</button><button id="btnTarantinoFinal" class="bg-fashion-red text-white px-3 py-1.5 rounded text-xs">🔫 Apurar Last Stand</button>` : ''}${/rest_in_style|funeral/i.test(globalState.themeId||'') ? `<button id="btnRestActivate" class="bg-fashion-gold text-black px-3 py-1.5 rounded text-xs font-bold">⚰️ Convocar Bottom 3</button><button id="btnRestJudge" class="bg-fashion-800 border border-fashion-gold/40 text-fashion-gold px-3 py-1.5 rounded text-xs">🕯️ Abrir julgamento</button><button id="btnRestVerdict" class="bg-fashion-800 border border-fashion-gold/40 text-fashion-gold px-3 py-1.5 rounded text-xs">🔒 Apurar funeral</button><button id="btnRestEliminate" class="bg-fashion-red text-white px-3 py-1.5 rounded text-xs">🪦 Confirmar último adeus</button>` : ''}${/beauty_is_in|beauty_eye/i.test(globalState.themeId||'') ? `<div id="beautyDesk" class="w-full space-y-3"><p class="text-fashion-gold font-cinzel text-xl">The Beauty Control Room</p><p class="text-xs text-gray-400">Controle privado · entregas, envelopes e julgamento independentes da passarela.</p><div id="beautyDeskStatus" class="text-sm"></div><div class="grid grid-cols-1 sm:grid-cols-2 gap-2"><button id="btnBeautyJury1" class="border border-fashion-gold rounded p-3 text-xs">01 · Liberar julgamento My Vision</button><button id="btnBeautyAssign" class="bg-fashion-gold text-black rounded p-3 text-xs">02 · Preparar sorteio</button><button id="btnBeautyJury2" class="border border-purple-400 rounded p-3 text-xs">03 · Liberar julgamento Another Point of View</button><button id="btnBeautyOpen" class="border border-fashion-gold rounded p-3 text-xs">04 · Autorizar exposição</button></div><button id="btnBeautyPreview" class="border border-fashion-600 rounded p-2 text-xs">Atualizar dossiê de conceitos</button><div id="beautyDeskDetails" class="space-y-2"></div></div>` : ''}</div><p id="fauTwistEmpty" class="text-xs text-gray-400">Apenas a dinâmica desta rodada aparece aqui. Se não houver twist especial, siga a apuração oficial.</p></section><section class="rounded-xl border border-fashion-700 bg-fashion-950 p-4 space-y-3"><div><h4 class="font-cinzel text-fashion-gold">🏁 Semifinal e encerramento</h4><p class="text-xs text-gray-400">Disponível quando a temporada chega às decisões finais.</p></div><div class="flex flex-wrap gap-2"><button id="btnCalcTop5" class="bg-fashion-800 hover:bg-fashion-700 border border-fashion-gold text-fashion-gold px-3 py-1.5 rounded text-xs">5. Top 5 ➔ Top 3</button></div></section><section class="rounded-xl border border-fashion-700 bg-fashion-950 p-4 space-y-3"><div><h4 class="font-cinzel text-fashion-gold">📚 Arquivos e ferramentas</h4><p class="text-xs text-gray-400">Consultas confidenciais, backup e comunicados.</p></div><div class="flex flex-wrap gap-2"><button id="btnJuryArchives" class="bg-fashion-800 hover:bg-fashion-700 border border-fashion-gold/60 text-fashion-gold px-3 py-1.5 rounded text-xs">⚖️ Judges’ Archives & Season Secrets</button><button id="btnLiveVoting" class="bg-fashion-800 hover:bg-fashion-700 border border-fashion-gold text-fashion-gold px-3 py-1.5 rounded text-xs font-bold">LIVE RESULTS · Central de Apuração</button><button id="btnAuditLogs" class="bg-fashion-800 hover:bg-fashion-700 border border-fashion-600 text-white px-3 py-1.5 rounded text-xs">🗃️ Voting Archives</button><button id="btnHallOfFame" class="bg-fashion-800 hover:bg-fashion-700 border border-fashion-gold text-fashion-gold px-3 py-1.5 rounded text-xs font-bold"><i class="fa-solid fa-trophy"></i> Hall da Fama</button><button id="btnExportJSON" class="bg-fashion-800 hover:bg-fashion-700 border border-fashion-600 text-white px-3 py-1.5 rounded text-xs">Backup (JSON)</button><button id="btnLiveBroadcast" class="bg-fashion-gold text-black px-3 py-1.5 rounded text-xs font-bold uppercase"><i class="fa-solid fa-tv"></i> Tela de Anúncio</button><button id="btnWppDispatch" class="bg-green-800 hover:bg-green-700 text-white px-3 py-1.5 rounded text-xs font-bold"><i class="fa-brands fa-whatsapp"></i> Comunicado WhatsApp</button></div></section></div>
                     <div id="adminOutput" class="bg-fashion-950 p-4 rounded border border-fashion-700 text-xs font-mono min-h-24"></div>
                 </div>
                             <section id="fauOfficialTitlesPanel" class="rounded-2xl border border-fashion-gold/40 bg-fashion-950 p-5 space-y-4">
@@ -8928,14 +8959,14 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         const twistDirectives={
           theme_traitors:['🏰 The Black Banquet','Ative o twist após as entregas; confira as facções e o Elimination Pool antes de revelar.',['btnActivateBanquet','btnPreviewBanquet','btnRevealBanquet']],
           theme_plaid_bay:['🤠 Resta Um','Inicie a corrente, acompanhe os salvamentos e só depois confirme o Bottom 3.',['btnRestaStart','btnRestaPreview','btnRestaPublish']],
-          theme_next_supreme:['👑 The Next Supreme','Abra a votação entre as duas Supremes, encerre a urna e confira o dossiê antes de confirmar.',['btnSupremeOpen','btnSupremeClose','btnSupremePreview','btnSupremePublish']],
+          theme_next_supreme:['👑 The Next Supreme','Acompanhe as entregas, votação e desempates.',['fauSupremeDesk']],
           theme_tarantino:['🎞️ Tarantino','Use o dossiê First Kill / Last Stand e as regras específicas de dupla eliminação. Evite publicar o Bottom 3 padrão.',['btnApurarRanking']],
           theme_rest_in_style:['🕯️ Rest in Style','Confira o julgamento especial do funeral antes de confirmar a eliminação.',['btnRestActivate','btnRestJudge','btnRestVerdict','btnRestEliminate']]
         };
         const twist=twistDirectives[globalState.themeId];
         const twistBox=$('#fauTwistDirector');
         if(twistBox){
-          twistBox.innerHTML=twist?`<p class="text-fashion-gold font-cinzel">${esc(twist[0])}</p><p>${esc(twist[1])}</p><div class="flex flex-wrap gap-2">${twist[2].map(id=>`<button type="button" data-twist-jump="${esc(id)}" class="border border-fashion-700 rounded px-3 py-2 hover:border-fashion-gold">${esc(document.getElementById(id)?.textContent?.trim()||id)}</button>`).join('')}</div>`:'<p>Esta rodada segue o fluxo padrão. Consulte o briefing e os sorteios obrigatórios antes de liberar o desfile.</p>';
+          twistBox.innerHTML=twist?`<p class="text-fashion-gold font-cinzel">${esc(twist[0])}</p><p>${esc(twist[1])}</p><div class="flex flex-wrap gap-2">${twist[2].map(id=>`<button type="button" data-twist-jump="${esc(id)}" class="border border-fashion-700 rounded px-3 py-2 hover:border-fashion-gold">${esc(id==='fauSupremeDesk'?'Acompanhar Supreme Vote':document.getElementById(id)?.textContent?.trim()||id)}</button>`).join('')}</div>`:'<p>Esta rodada segue o fluxo padrão. Consulte o briefing e os sorteios obrigatórios antes de liberar o desfile.</p>';
           twistBox.addEventListener('click',e=>{const b=e.target.closest('[data-twist-jump]');if(!b)return;const target=document.getElementById(b.dataset.twistJump);if(target){target.scrollIntoView({behavior:'smooth',block:'center'});target.focus();}else showToast('Controle específico indisponível nesta etapa.');});
         }
         $('#fauReunionGenerate').onclick=safeExec(async()=>{
@@ -10886,75 +10917,164 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             showToast('Bottom 3 confirmado. Abra a urna quando desejar.');
         });
 
-        if ($('#btnSupremeOpen')) $('#btnSupremeOpen').onclick = safeExec(async()=>{
-            const context=resultContext(),ref=supremeRef();
-            if(context.state.themeId!=='theme_next_supreme')throw new Error('Disponível apenas em The Next Supreme.');
-            const st=await supremeState();
-            if(!['submissions','closed'].includes(st.phase))throw new Error('A votação já está em andamento ou as Supremas foram confirmadas.');
-            const desk=await supremeBallotDesk();
-            if(desk.missingLooks.length)throw new Error('Entregas incompletas: '+desk.missingLooks.map(row=>row.ate).join(', '));
-            const reopening=st.phase==='closed';
-            if(reopening&&!desk.pending.length)throw new Error('Todas as cédulas estão completas. Confira o dossiê e confirme as Supremas.');
-            if(!productionConfirm(reopening?'Reabrir a Supreme Vote para completar os votos? As cédulas registradas serão preservadas.':'Abrir a votação secreta OLD vs NEXT para o elenco?'))return;
-            const auditRef=db.collection('auditoria_producao').doc();
-            await db.runTransaction(async tx=>{
-                const {twist}=await readTwistResult(tx,context,ref);
-                if((twist.phase||'submissions')!==st.phase)throw new Error('A votação mudou. Atualize a tela.');
-                tx.set(ref,{phase:'voting',round:context.state.rodada,openedBy:context.actor,openedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
-                writeResultAudit(tx,auditRef,context,reopening?'supreme_vote_reopened':'supreme_vote_open',{});
+        const supremeDesk=$('#fauSupremeDesk');
+        if(supremeDesk){
+            const deskRound=String(globalState.rodada||'');
+            const reference=supremeRef(deskRound);
+            const phases={submissions:'Recebendo entregas',voting:'Votação aberta',closed:'Votação encerrada',selected:'Supremas confirmadas'};
+            let busy=false;
+            const showDesk=async()=>{
+                const [snapshot,desk]=await Promise.all([reference.get(),supremeBallotDesk(deskRound)]);
+                const state=snapshot.data()||{phase:'submissions'};
+                const complete=!desk.missingLooks.length&&!desk.pending.length;
+                let results=state.phase==='selected'?state.winners||[]:state.phase==='closed'&&state.tiesPrepared&&complete
+                    ? await supremeResolveTies(await supremeResults(desk),desk.ballots,deskRound,state.deciders) : [];
+                if(state.phase==='selected'){
+                    const history=await db.collection('auditoria_producao').where('round','==',deskRound)
+                        .where('action','==','supreme_winners_selected').get().catch(()=>null);
+                    const audit=history?.docs.map(doc=>doc.data().details?.results).find(Array.isArray);
+                    if(audit){
+                        const byUid=new Map(audit.map(row=>[row.uid,row]));
+                        results=results.map(row=>({...byUid.get(row.uid),...row}));
+                    }
+                }
+                if(!supremeDesk.isConnected||String(globalState.rodada)!==deskRound)return;
+                const ties=results.filter(row=>!row.slot);
+                let action=null;
+                if(state.phase==='submissions')action={id:'btnSupremeOpen',text:'Abrir Supreme Vote',disabled:!!desk.missingLooks.length};
+                if(state.phase==='voting')action={id:'btnSupremeClose',text:'Encerrar votação',disabled:!complete};
+                if(state.phase==='closed'){
+                    if(!complete)action={id:'btnSupremeOpen',text:'Reabrir votação',disabled:!!desk.missingLooks.length};
+                    else if(!state.tiesPrepared)action={id:'btnSupremePrepare',text:'Preparar desempates'};
+                    else action={id:'btnSupremePublish',text:'Confirmar Supremas vencedoras',disabled:!results.length||!!ties.length};
+                }
+                if(state.phase==='selected'&&!globalState.liberado)action={id:'btnSupremeRunway',text:'Publicar Passarela'};
+                const missing=state.phase==='submissions'||desk.missingLooks.length?desk.missingLooks:[];
+                supremeDesk.innerHTML=`
+                    <h4 class="font-cinzel text-lg text-fashion-gold">Supreme Vote</h4>
+                    <div role="status" class="rounded border border-fashion-700 bg-fashion-900 p-3 space-y-1">
+                        <p class="font-semibold text-white">${esc(phases[state.phase]||state.phase)}</p>
+                        <p class="text-sm text-gray-300">${desk.eligible.length-desk.missingLooks.length}/${desk.eligible.length} duplas entregues</p>
+                        ${state.phase==='submissions'?'':`<p class="text-sm text-gray-300">${desk.eligible.length-desk.pending.length}/${desk.eligible.length} Designers terminaram de votar · ${desk.ballots.length}/${desk.eligible.length*(desk.eligible.length-1)} escolhas</p>`}
+                    </div>
+                    ${missing.length?`<section class="space-y-1"><h5 class="text-sm font-semibold text-fashion-gold">Faltam entregar</h5><ul class="text-sm text-gray-300">${missing.map(row=>`<li>${esc(row.ate)}</li>`).join('')}</ul></section>`:''}
+                    ${state.phase!=='submissions'&&desk.pending.length?`<section class="space-y-1"><h5 class="text-sm font-semibold text-fashion-gold">Faltam votar</h5><ul class="text-sm text-gray-300">${desk.pending.map(row=>`<li>${esc(row.ate)} · ${row.targets.length} ${row.targets.length===1?'escolha pendente':'escolhas pendentes'}</li>`).join('')}</ul></section>`:''}
+                    ${ties.length?`<section class="space-y-1"><h5 class="text-sm font-semibold text-fashion-gold">Aguardando desempate no Workroom</h5><ul class="text-sm text-gray-300">${ties.map(row=>`<li>${esc(row.ate)}</li>`).join('')}</ul></section>`:''}
+                    ${results.length?`<section class="space-y-2"><h5 class="text-sm font-semibold text-fashion-gold">Resultado por Designer</h5>
+                        ${results.map(row=>`<p class="border-b border-fashion-700 pb-2 text-sm break-words"><strong>${esc(row.ate)}</strong>
+                            ${Number.isInteger(row.old)&&Number.isInteger(row.next)?`<span class="block text-xs text-gray-300">Old ${row.old} × ${row.next} Next</span>`:''}
+                            <span class="block text-xs text-fashion-gold">${row.slot?`${fauSupremeSlots[row.slot-1]}${row.decidedBy?` · ${esc(row.decidedBy)}`:''}`:'Empate pendente'}</span></p>`).join('')}
+                    </section>`:''}
+                    ${state.phase==='selected'?`<p class="text-sm text-gray-300">${globalState.liberado?'A Passarela está publicada.':'Publique a Passarela para liberar as vencedoras aos participantes.'}</p>`:''}
+                    <div class="flex flex-wrap gap-2">
+                        ${action?`<button type="button" id="${action.id}" ${action.disabled?'disabled':''} class="min-h-[44px] rounded bg-fashion-gold px-4 py-2 text-sm font-semibold text-black disabled:opacity-50">${action.text}</button>`:''}
+                        <button type="button" id="btnSupremePreview" class="min-h-[44px] rounded border border-fashion-700 px-4 py-2 text-sm text-fashion-gold">Atualizar acompanhamento</button>
+                    </div>`;
+            };
+            const refreshDesk=async()=>{
+                try{await showDesk();}
+                catch(error){
+                    if(supremeDesk.isConnected)supremeDesk.innerHTML=`<p role="status" class="text-sm text-amber-200">${esc(error.message||'Não foi possível carregar a Supreme Vote.')}</p><button type="button" id="btnSupremePreview" class="rounded border border-fashion-gold p-3 text-fashion-gold">Tentar novamente</button>`;
+                }
+            };
+            const prepareTies=async context=>{
+                const [snapshot,desk]=await Promise.all([reference.get(),supremeBallotDesk(context.round)]);
+                const state=snapshot.data();
+                if(state?.phase!=='closed')throw new Error('Encerre a votação antes de preparar os desempates.');
+                if(state.tiesPrepared)return;
+                const results=await supremeResults(desk);
+                const deciders=results.some(row=>!row.slot)?await supremePreviousDeciders(context):{iconUid:null,winUid:null};
+                const resolved=await supremeResolveTies(results,desk.ballots,context.round,deciders);
+                const pendingUids=resolved.filter(row=>!row.slot).map(row=>row.uid);
+                await db.runTransaction(async tx=>{
+                    const {twist}=await readTwistResult(tx,context,reference);
+                    if(twist.phase!=='closed'||!fauSameStateValue(twist.closedAt,state.closedAt))
+                        throw new Error('A votação mudou. Atualize o acompanhamento.');
+                    if(twist.tiesPrepared)return;
+                    const tieVersion=(Number(twist.tieVersion)||0)+1;
+                    for(const uid of pendingUids){
+                        tx.set(supremePendingRef(uid,context.round),{pending:true,uid,round:context.round,tieVersion});
+                    }
+                    tx.update(reference,{tiesPrepared:true,deciders,tieVersion});
+                });
+            };
+            const actions={
+                btnSupremeOpen:async context=>{
+                    const [snapshot,desk]=await Promise.all([reference.get(),supremeBallotDesk(context.round)]);
+                    const phase=snapshot.data()?.phase||'submissions';
+                    if(!['submissions','closed'].includes(phase))throw new Error('A votação já está aberta ou as Supremas foram confirmadas.');
+                    if(desk.missingLooks.length)throw new Error('Entregas incompletas: '+desk.missingLooks.map(row=>row.ate).join(', '));
+                    if(phase==='closed'&&!desk.pending.length)throw new Error('Todas as cédulas estão completas.');
+                    if(!productionConfirm(phase==='closed'?'Reabrir a votação e manter os votos anteriores?':'Abrir a votação secreta Old Supreme × Next Supreme para o elenco?'))return;
+                    const auditRef=db.collection('auditoria_producao').doc();
+                    await db.runTransaction(async tx=>{
+                        const {twist}=await readTwistResult(tx,context,reference);
+                        if((twist.phase||'submissions')!==phase)throw new Error('A votação mudou. Atualize o acompanhamento.');
+                        tx.set(reference,{phase:'voting',round:context.state.rodada,tiesPrepared:false,
+                            openedBy:context.actor,openedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
+                        writeResultAudit(tx,auditRef,context,phase==='closed'?'supreme_vote_reopened':'supreme_vote_open',{});
+                    });
+                    showToast('A Supreme Vote está aberta.');
+                },
+                btnSupremeClose:async context=>{
+                    await supremeResults(await supremeBallotDesk(context.round));
+                    if(!productionConfirm('Encerrar a Supreme Vote e preparar os desempates?'))return;
+                    const auditRef=db.collection('auditoria_producao').doc();
+                    await db.runTransaction(async tx=>{
+                        const {twist}=await readTwistResult(tx,context,reference);
+                        if(twist.phase!=='voting')throw new Error('A votação já mudou. Atualize o acompanhamento.');
+                        tx.update(reference,{phase:'closed',tiesPrepared:false,closedBy:context.actor,closedAt:firebase.firestore.FieldValue.serverTimestamp()});
+                        writeResultAudit(tx,auditRef,context,'supreme_vote_closed',{});
+                    });
+                    try{
+                        await prepareTies(context);
+                        showToast('Votação encerrada. Confira o resultado por Designer.');
+                    }catch(error){
+                        throw new Error('Votação encerrada. Use Preparar desempates para continuar. '+error.message);
+                    }
+                },
+                btnSupremePrepare:async context=>{
+                    await prepareTies(context);
+                    showToast('Desempates preparados.');
+                },
+                btnSupremeRunway:()=>$('#btnTogglePublic').onclick(),
+                btnSupremePublish:async context=>{
+                    const state=(await reference.get()).data();
+                    if(state?.phase!=='closed'||!state.tiesPrepared)throw new Error('Encerre a votação e prepare os desempates antes de confirmar.');
+                    const desk=await supremeBallotDesk(context.round);
+                    const results=await supremeResolveTies(await supremeResults(desk),desk.ballots,context.round,state.deciders);
+                    if(results.some(row=>!row.slot))throw new Error('Aguarde as escolhas de desempate no Workroom.');
+                    if(!productionConfirm('Confirmar as Supremas vencedoras para avaliação do júri?'))return;
+                    const winners=results.map(({uid,slot,ate})=>({uid,slot,ate}));
+                    const auditRef=db.collection('auditoria_producao').doc();
+                    await db.runTransaction(async tx=>{
+                        const {twist}=await readTwistResult(tx,context,reference);
+                        if(twist.phase!=='closed'||!fauSameStateValue(twist,state))throw new Error('A Supreme Vote mudou. Confira o resultado novamente.');
+                        tx.update(reference,{phase:'selected',winners,publishedBy:context.actor,publishedAt:firebase.firestore.FieldValue.serverTimestamp()});
+                        writeResultAudit(tx,auditRef,context,'supreme_winners_selected',{results:results.map(({uid,slot,old,next,decidedBy})=>({uid,slot,old,next,decidedBy}))});
+                    });
+                    showToast('Supremas escolhidas.');
+                }
+            };
+            supremeDesk.innerHTML='<p role="status" class="text-sm text-gray-300">Carregando a Supreme Vote…</p>';
+            supremeDesk.onclick=safeExec(async event=>{
+                const button=event.target.closest('button');
+                if(!button||busy)return;
+                busy=true;button.disabled=true;
+                try{
+                    const action=actions[button.id];
+                    if(action){
+                        const context=resultContext();
+                        if(context.round!==deskRound||context.state.themeId!=='theme_next_supreme')throw new Error('A rodada mudou. Atualize o painel.');
+                        await action(context);
+                    }
+                }finally{
+                    await refreshDesk();
+                    busy=false;
+                }
             });
-            showToast(reopening?'Urna reaberta. Os votos anteriores foram preservados.':'A sucessão começou. O elenco pode votar.');
-        });
-        if ($('#btnSupremeClose')) $('#btnSupremeClose').onclick = safeExec(async()=>{
-            const context=resultContext(),ref=supremeRef();
-            if(context.state.themeId!=='theme_next_supreme')throw new Error('Disponível apenas em The Next Supreme.');
-            if((await supremeState()).phase!=='voting')throw new Error('A votação não está aberta.');
-            await supremeResults();
-            if(!productionConfirm('Encerrar a votação Supreme? Nenhum novo voto será aceito.'))return;
-            const auditRef=db.collection('auditoria_producao').doc();
-            await db.runTransaction(async tx=>{
-                const {twist}=await readTwistResult(tx,context,ref);
-                if(twist.phase!=='voting')throw new Error('A votação mudou. Atualize a tela.');
-                tx.update(ref,{phase:'closed',closedBy:context.actor,closedAt:firebase.firestore.FieldValue.serverTimestamp()});
-                writeResultAudit(tx,auditRef,context,'supreme_vote_closed',{});
-            });
-            showToast('Urnas Supreme fechadas. Confira o dossiê.');
-        });
-        if ($('#btnSupremePreview')) $('#btnSupremePreview').onclick = safeExec(async()=>{
-            if(globalState.themeId!=='theme_next_supreme') throw new Error('Disponível apenas em The Next Supreme.');
-            const st=await supremeState();
-            const desk=await supremeBallotDesk();
-            if(desk.pending.length){
-                $('#adminOutput').innerHTML=`<h3 class="font-cinzel text-fashion-gold">Cédulas pendentes</h3><p>${esc(supremePendingMessage(desk))}</p>`;
-                return;
-            }
-            const results=await supremeResolveTies(await supremeResults(desk),desk.ballots);
-            if(st.phase==='closed') {
-                const batch=db.batch();
-                for(const r of results.filter(r=>r.decidedBy==='pending_self')) batch.set(db.doc(`supreme_pendencias/${globalState.rodada}_${r.uid}`),{pending:true,uid:r.uid,round:globalState.rodada});
-                await batch.commit();
-            }
-            $('#adminOutput').innerHTML=`<div class="border border-fashion-gold rounded p-4 space-y-3"><h3 class="font-cinzel text-fashion-gold">👑 THE PEOPLE DECIDE · DOSSIÊ PRIVADO</h3><p class="text-xs">Fase: ${esc(st.phase)}. Resultado ainda não publicado.</p>${results.map(r=>`<div class="text-xs border-b border-fashion-700 pb-2"><strong>${esc(r.ate)}</strong> · OLD ${r.old} × NEXT ${r.next} ${r.slot?'· Vencedora: '+(r.slot===1?'OLD':'NEXT')+' · '+esc(r.decidedBy):'· EMPATE: a próprio Designer decide'}</div>`).join('')}</div>`;
-        });
-        if ($('#btnSupremePublish')) $('#btnSupremePublish').onclick = safeExec(async()=>{
-            const context=resultContext(),selection=supremeRef();
-            if(globalState.themeId!=='theme_next_supreme') throw new Error('Disponível apenas em The Next Supreme.');
-            const st=await supremeState();
-            if(st.phase!=='closed') throw new Error('Encerre a votação antes de confirmar vencedoras.');
-            const desk=await supremeBallotDesk();
-            const results=await supremeResolveTies(await supremeResults(desk),desk.ballots);
-            if(!results.length||results.some(r=>!r.slot))throw new Error('Há empate sem voto válido do Ícone ou WIN. A próprio Designer empatada precisa escolher no Workroom antes da confirmação.');
-            if(!productionConfirm('CONFIRMAR as Supremas vencedoras e liberar APENAS essas imagens para os jurados? As perdedoras não receberão notas.')) return;
-            const winners=results.map(r=>({uid:r.uid,slot:r.slot,ate:r.ate,old:r.old,next:r.next,decidedBy:r.decidedBy,deciderUid:r.deciderUid||null}));
-            const auditRef=db.collection('auditoria_producao').doc();
-            await db.runTransaction(async tx=>{
-                const {twist}=await readTwistResult(tx,context,selection);
-                if(twist.phase!=='closed')throw new Error('A Supreme Vote mudou ou as vencedoras já foram confirmadas.');
-                tx.update(selection,{phase:'selected',winners,publishedBy:context.actor,publishedAt:firebase.firestore.FieldValue.serverTimestamp()});
-                writeResultAudit(tx,auditRef,context,'supreme_winners_selected',{winners:winners.map(({uid,slot})=>({uid,slot}))});
-            });
-            showToast('Supremas escolhidas. Jurados podem avaliar somente as vencedoras.');
-        });
+            void refreshDesk();
+        }
         const tarantinoRef = () => db.doc(`tarantino_double_kill/${globalState.rodada}`);
         const tarantinoPreview = async () => {
             if(globalState.themeId!=='theme_tarantino') throw new Error('Apenas para Tarantino.');
