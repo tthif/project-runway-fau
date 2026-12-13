@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { acts, collectionKind, calculateFinale, finaleScores, finaleUnits, calculateFinalJudgment, finaleCategoryBattle, finalePublishedScores } from '../finale.mjs';
-import { readOfficialFinale } from '../workroom-worker/finale.mjs';
+import { readOfficialFinale } from '../site-worker/finale.mjs';
 
 function fixture(jurySize = 2) {
   const round = 'the-four-acts-of-a-legend';

@@ -7579,15 +7579,13 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         });
     };
     const fauFinaleRequest=async(path,round,mode,body)=>{
-        const host=location.hostname.match(/^project-runway-fau(\.[a-z0-9-]+\.workers\.dev)$/);
-        if(!host)throw new Error('O serviço da Grande Final está disponível no endereço oficial.');
         let response;
         try{
             const query=new URLSearchParams({round:String(round),...(mode?{mode}:{})});
             const headers={Authorization:`Bearer ${await auth.currentUser.getIdToken()}`};
             if(body)headers['Content-Type']='application/json';
-            response=await fetch(`https://project-runway-fau-counter${host[1]}/${path}?${query}`,{
-                method:'POST',headers,...(body?{body:JSON.stringify(body)}:{})
+            response=await fetch(`/${path}?${query}`,{
+                method:'POST',mode:'same-origin',headers,...(body?{body:JSON.stringify(body)}:{})
             });
         }catch{throw new Error('Não foi possível conectar ao serviço da Grande Final.');}
         const result=await response.json().catch(()=>null);

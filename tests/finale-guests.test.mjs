@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { handleFinaleGuests } from '../workroom-worker/guests.mjs';
+import { handleFinaleGuests } from '../site-worker/guests.mjs';
 import { finaleUnits, acts } from '../finale.mjs';
 
 function fixture() {
