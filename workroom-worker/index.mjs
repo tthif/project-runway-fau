@@ -1,3 +1,6 @@
+import { guestStore, handleFinaleGuests, readGuestPanelData } from './guests.mjs';
+import { readOfficialFinale } from './finale.mjs';
+
 const tokenUrl = 'https://oauth2.googleapis.com/token';
 const firestoreUrl = 'https://firestore.googleapis.com/v1';
 const firebaseKeysUrl = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
@@ -200,13 +203,15 @@ export default {
     const url = new URL(request.url);
     const origin = request.headers.get('Origin');
     const host = url.hostname.match(/^project-runway-fau-counter(\.[a-z0-9-]+\.workers\.dev)$/);
-    if (url.pathname !== '/sync-workroom' || !host || origin !== `https://project-runway-fau${host[1]}`) {
+    const finale = url.pathname === '/validate-finale';
+    const guests = url.pathname === '/finale-guests';
+    if ((!finale && !guests && url.pathname !== '/sync-workroom') || !host || origin !== `https://project-runway-fau${host[1]}`) {
       return new Response(null, { status: 404 });
     }
     const headers = {
       'Access-Control-Allow-Origin': origin,
       'Access-Control-Allow-Methods': 'POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Authorization',
+      'Access-Control-Allow-Headers': 'Authorization, Content-Type',
       'Cache-Control': 'no-store',
       Vary: 'Origin',
     };
@@ -224,6 +229,40 @@ export default {
       if (!(await env.REQUEST_LIMIT.limit({ key: ip })).success) return respond(429);
       const uid = await verifyFirebaseUser(auth.slice(7), env.FIREBASE_PROJECT);
       if (!uid) return respond(401);
+      if (finale || guests) {
+        try {
+          const service=async()=>guestStore({project:env.FIREBASE_PROJECT,token:await getAccessToken(env)});
+          const secret=env.FINALE_BALLOT_KEY;
+          if(finale){
+            const result=await readOfficialFinale({project:env.FIREBASE_PROJECT,token:auth.slice(7),uid,round,
+              guestData:async state=>readGuestPanelData(await service(),round,secret,state)});
+            return Response.json(result,{headers});
+          }
+          const mode=url.searchParams.get('mode');
+          let body;
+          if(mode==='save'||mode==='submit'){
+            const reader=request.body?.getReader();
+            if(!reader)return respond(400);
+            const decoder=new TextDecoder();
+            const chunks=[];
+            let size=0;
+            while(true){
+              const {done,value}=await reader.read();
+              if(done)break;
+              size+=value.byteLength;
+              if(size>96_000){await reader.cancel();return respond(413);}
+              chunks.push(decoder.decode(value,{stream:true}));
+            }
+            try{body=JSON.parse(chunks.join('')+decoder.decode());}catch{return respond(400);}
+            if(!body||typeof body!=='object')return respond(400);
+          }
+          const result=await handleFinaleGuests({store:await service(),uid,round,mode,secret,body});
+          return Response.json(result,{headers});
+        } catch (error) {
+          const status = [400, 403, 409, 422].includes(error.status) ? error.status : 503;
+          return Response.json({ error: status === 503 ? 'Apuração oficial indisponível.' : error.message }, { status, headers });
+        }
+      }
       const activityKey = lookId ? `submit:${uid}` : `visit:${uid}`;
       if (!(await env.DESIGNER_LIMIT.limit({ key: activityKey })).success) return respond(429);
       const refresh = { uid, round, lookId };
