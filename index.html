@@ -6749,7 +6749,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const title=card?.querySelector('.font-cinzel.text-fashion-gold.font-bold')?.textContent?.trim()||active.alt||'Editorial';
             const concept=card?.querySelector('p.italic')?.textContent?.trim()||'';
 
-            viewer.querySelector('[data-viewer-count]').textContent=`LOOK ${index+1} / ${images.length}${card?.dataset.beautyVision?' · '+card.dataset.beautyVision:''}`;
+            const variant=card?.dataset.supremeName||card?.dataset.beautyVision;
+            viewer.querySelector('[data-viewer-count]').textContent=`LOOK ${index+1} / ${images.length}${variant?' · '+variant:''}`;
             viewer.querySelector('[data-viewer-title]').textContent=title;
             const lookTitle=card?.querySelector('.fau-collection-title')?.textContent?.trim()||card?.querySelector('.font-cinzel.text-fashion-gold.font-bold')?.textContent?.trim()||'';
             const lookTitleNode=viewer.querySelector('[data-viewer-look-title]');
@@ -6809,9 +6810,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const look=looks.find(item=>String(item.id)===button.dataset.fauWhatsapp);
             if(!look)return;
             const supreme=globalState.themeId==='theme_next_supreme';
-            if(supreme&&!supremeLookSelected(supremeSelectedSlots(supremeBroadcast),look)){
-                showToast('Confirme a Suprema vencedora antes de compartilhar.');return;
-            }
+            const supremeName=supreme?fauSupremeSlots[Number(look.slot)-1]:'';
             const week02=globalState.themeId==='w02_new_form';
             const original=button.innerHTML;
             button.disabled=true;button.textContent='PREPARANDO FOTOS…';
@@ -6834,7 +6833,13 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 setTimeout(()=>URL.revokeObjectURL(url),60000);
             };
             try{
-                const newFile=await makeFile(look.url,week02?'02-Nova-Criacao':'Look');
+                if(supreme){
+                    if(!supremeName)throw new Error('Identifique a imagem como Old Supreme ou Next Supreme antes de compartilhar.');
+                    const state=(await supremeRef(look.rodada).get()).data();
+                    if(state?.phase==='selected'&&!supremeLookSelected(supremeSelectedSlots(state),look))
+                        throw new Error('A seleção da Suprema já foi confirmada. Atualize a Passarela para compartilhar a vencedora.');
+                }
+                const newFile=await makeFile(look.url,week02?'02-Nova-Criacao':supremeName?supremeName.replace(' ','-'):'Look');
                 let files=[newFile];
                 let mutationLine='';
                 if(week02){
@@ -6868,7 +6873,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                     if(!faction)throw new Error('Não foi possível localizar a facção deste Designer. Confira a escolha no Black Banquet.');
                     factionLine=`${faction}\n\n`;
                 }
-                const supremeLine=supreme?`${fauSupremeSlots[Number(look.slot)-1]}\n\n`:'';
+                const supremeLine=supremeName?`${supremeName}\n\n`:'';
                 const caption=beautyShare?`*${runwayName(look)}*\n\n*${secondVision?'ANOTHER POINT OF VIEW':'MY VISION'}*\n\n_${look.titulo||'Nova criação'}_${secondVision?(sourceLook?`\n\nReleitura de _${sourceLook.titulo}_ — ${runwayName(sourceLook)}`:''):`\n\n${look.mem||''}`}`:`*${runwayName(look)}*\n\n${mutationLine}${envelope}${factionLine}${supremeLine}${fauMariaCaption(look)}_${look.titulo||'Nova criação'}_\n\n${look.mem||''}`;
                 if(navigator.share && navigator.canShare?.({files})){
                     try{
@@ -6929,9 +6934,10 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 reactions.filter(r => r.look === look.id).forEach(r => reactCounts[r.e] = (reactCounts[r.e] || 0) + 1);
                 const lookCritiques = critiques.filter(c => c.look === look.id);
                 const isChecked = selectedFaceOff.includes(look.id);
+                const supremeName=globalState.themeId==='theme_next_supreme'?fauSupremeSlots[Number(look.slot)-1]:'';
 
                 return `
-                    <div class="bg-fashion-900 border border-fashion-700 rounded-lg overflow-hidden space-y-3 p-4 flex flex-col justify-between">
+                    <div class="bg-fashion-900 border border-fashion-700 rounded-lg overflow-hidden space-y-3 p-4 flex flex-col justify-between"${supremeName?` data-supreme-name="${supremeName}"`:''}>
                         <div class="space-y-2">
                             <div class="flex justify-between items-center border-b border-fashion-700/60 pb-2">
                                 <button onclick="openAtelierHistory('${look.uid}', '${esc(runwayName(look))}')" class="font-cinzel font-bold text-fashion-gold hover:underline text-xs tracking-wider text-left flex items-center gap-1" title="Ver Histórico do Designer">
@@ -6973,6 +6979,9 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 `;
             };
             if(globalState.themeId==='theme_next_supreme') {
+                if(!supremeBroadcast){
+                    $('#runwayGrid').innerHTML='';return;
+                }
                 if(supremeBroadcast?.phase==='selected') {
                     const winners=supremeSelectedSlots(supremeBroadcast);
                     $('#runwayGrid').innerHTML=looks.filter(l=>supremeLookSelected(winners,l)).map(renderLook).join('');
@@ -7095,7 +7104,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             refreshRunwayUI();
         });
         if(globalState.themeId==='theme_next_supreme') {
-            sub(supremeRef(),snap=>{supremeBroadcast=snap.data()||null;refreshRunwayUI();});
+            sub(supremeRef(),snap=>{supremeBroadcast=snap.data()||{phase:'submissions'};refreshRunwayUI();});
         }
         if (globalState.themeId === 'theme_beauty_eye') {
             let privateAssignments=null;
@@ -13244,7 +13253,15 @@ document.addEventListener('keydown',e=>{if(e.key!=='Enter'&&e.key!==' ')return;c
    for(const child of [...content.children])if(child!==name&&child!==photo)body.appendChild(child);
    for(const child of [...card.children])if(child!==content)body.appendChild(child);
    details.append(summary,body);
-   if(card.dataset.beautyVision){const vision=document.createElement('div');vision.className='fau-beauty-vision';vision.textContent=card.dataset.beautyVision;copy.append(vision);}if(name)copy.append(name);copy.append(title);if(excerpt.textContent)copy.append(excerpt);copy.append(details);
+   if(name)copy.append(name);
+   const variant=card.dataset.supremeName||card.dataset.beautyVision;
+   if(variant){
+    const label=document.createElement('div');
+    label.className=card.dataset.supremeName?'fau-collection-variant':'fau-beauty-vision';
+    label.textContent=variant;
+    if(card.dataset.beautyVision)copy.prepend(label);else copy.append(label);
+   }
+   copy.append(title);if(excerpt.textContent)copy.append(excerpt);copy.append(details);
    // Production sharing stays visible even when the editorial details are collapsed.
    const share=details.querySelector('[data-fau-whatsapp]');
    if(share){share.classList.add('fau-gallery-share-visible');content.append(share);}
@@ -13299,7 +13316,7 @@ document.addEventListener('keydown',e=>{if(e.key!=='Enter'&&e.key!==' ')return;c
 </script>
 
 <style id="fau-gallery-photo-first-final">
-#runwayGrid .fau-beauty-vision{display:block!important;color:#d6b583;font-size:10px;letter-spacing:.08em;line-height:1.4;margin-bottom:4px}
+#runwayGrid .fau-beauty-vision,#runwayGrid .fau-collection-variant{display:block!important;color:#d6b583;font-size:10px;letter-spacing:.08em;line-height:1.4;margin-bottom:4px}
 #runwayGrid .fau-beauty-pending{display:flex!important;align-items:center;justify-content:center;text-align:center;letter-spacing:.1em;min-height:120px;color:#d6b583!important}
 #mainView:has(#runwayGrid [data-beauty-vision]) #runwayGrid{grid-template-columns:repeat(2,minmax(0,1fr))!important}
 .fau-runway-viewer [data-viewer-concept]{white-space:pre-wrap!important}
