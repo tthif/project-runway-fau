@@ -1797,6 +1797,20 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
     const restCriteria = ['Criatividade e originalidade','Conceito e narrativa','Qualidade visual','Styling e composição','Interpretação do desafio'];
     const supremeRef = (round=globalState.rodada) => db.doc(`supreme_etapas/${round}`);
     const supremeState = async () => (await supremeRef().get()).data() || {phase:'submissions'};
+    const supremeSelectedSlots=state=>new Map((state?.phase==='selected'&&Array.isArray(state.winners)?state.winners:[])
+        .filter(row=>row.uid&&[1,2].includes(Number(row.slot))).map(row=>[row.uid,Number(row.slot)]));
+    const supremeLookSelected=(slots,look)=>!!slots&&slots.get(look.uid)===Number(look.slot);
+    const fauSupremeWinnersOnly=async (looks,metadataByRound)=>{
+        const roundFor=look=>String(look.rodada||look.round||'');
+        const isSupreme=look=>fauRoundThemeId(roundFor(look),look)==='theme_next_supreme'||
+            metadataByRound?.get(roundFor(look))?.themeId==='theme_next_supreme';
+        const rounds=[...new Set(looks.filter(isSupreme).map(roundFor).filter(Boolean))];
+        const selected=new Map(await Promise.all(rounds.map(async round=>{
+            try{return [round,supremeSelectedSlots((await supremeRef(round).get()).data())];}
+            catch(error){console.warn('[Supreme] Seleção indisponível:',round,error.code||error.message);return [round,new Map()];}
+        })));
+        return looks.filter(look=>!isSupreme(look)||supremeLookSelected(selected.get(roundFor(look)),look));
+    };
     const supremeVotes = async round => {
         const snap=await db.collection('supreme_votos').where('rodada','==',round).get();
         return snap.docs.map(d=>d.data());
@@ -2833,14 +2847,19 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         ]);
         if(!allowed()||!root.isConnected)return;
         const docs=s=>s.docs.map(d=>({...d.data(),id:d.id}));
-        const profiles=new Map(docs(ps).map(p=>[p.id,p])), looks=new Map(docs(ls).map(l=>[l.id,l]));
+        const profiles=new Map(docs(ps).map(p=>[p.id,p]));
         const episodes=new Map(docs(hs).map(h=>[String(h.rodada??h.id),h]));
+        const submissions=docs(ls);
+        const looks=new Map((await fauSupremeWinnersOnly(submissions,episodes)).map(l=>[l.id,l]));
+        const excludedLooks=new Set(submissions.filter(l=>!looks.has(l.id)).map(l=>l.id));
+        if(!allowed()||!root.isConnected)return;
         const judges=new Map(), designers=new Map();
         const directionKey='__fau_direction_combined__';
         const isDirection=name=>['direcao executiva','the control room (admin & juri)','direcao'].includes(String(name||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase());
         const directionIds=new Set();
         profiles.forEach((p,id)=>{if(isDirection(p.nomeJurado)||isDirection(p.ate))directionIds.add(id)});
-        const assessments=docs(as);
+        const assessments=docs(as).filter(a=>!excludedLooks.has(a.look)&&(looks.has(a.look)||
+            fauRoundThemeId(a.rodada,episodes.get(String(a.rodada)))!=='theme_next_supreme'));
         assessments.forEach(a=>{if(a.jurado&&isDirection(a.juradoNome))directionIds.add(a.jurado)});
         const judgeKey=id=>directionIds.has(id)?directionKey:id;
         profiles.forEach((p,id)=>{if(p.role==='jurado'||p.role==='admin')judges.set(judgeKey(id),directionIds.has(id)?'Direção Executiva':p.nomeJurado||p.ate||id)});
@@ -3866,9 +3885,10 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                     });
                 }
             }
+            let supremeWorkroomState=null;
             if(globalState.themeId==='theme_next_supreme') {
                 $('#fauSupremeOwnTie')?.remove();
-                const ss=await supremeState();
+                const ss=supremeWorkroomState=await supremeState();
                 if(ss.phase==='closed'&&ss.tiesPrepared) {
                     const round=String(globalState.rodada),uid=currentUser.uid;
                     if(await supremeOwnTieStatus(round,uid,ss.tieVersion) && renderVersion===workroomRenderVersion) {
@@ -3906,7 +3926,9 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             if (renderVersion !== workroomRenderVersion || !document.getElementById('workroomFormModule')) return;
             const formSlot = $('#workroomFormModule');
             if(getTheme()?.id==='theme_next_supreme'){
-                if(Number(globalState.prazo)>now()){
+                if(supremeWorkroomState?.phase!=='submissions'){
+                    formSlot.innerHTML='<p class="text-sm text-gray-300">As imagens ficam bloqueadas a partir da abertura da Supreme Vote. Confira sua dupla em Meus looks.</p>';
+                }else if(Number(globalState.prazo)>now()){
                     formSlot.innerHTML=fauSupremeForm(currentRoundLooks);
                     fauBindSupremeForm(formSlot);
                 }else{
@@ -4161,12 +4183,15 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 try{
                     const photos=await Promise.all(submission.map(item=>item.file?compressImageToBase64(item.file):null));
                     await db.runTransaction(async tx=>{
-                        const [state,...saved]=await Promise.all([
-                            tx.get(db.doc('config/estado')), ...submission.filter(item=>item.previous).map(item=>tx.get(item.ref))
+                        const [state,supreme,...saved]=await Promise.all([
+                            tx.get(db.doc('config/estado')),tx.get(supremeRef(round)),
+                            ...submission.filter(item=>item.previous).map(item=>tx.get(item.ref))
                         ]);
                         const latest=state.data()||{};
                         if(auth.currentUser?.uid!==uid||String(latest.rodada)!==String(round)||latest.themeId!=='theme_next_supreme')
                             throw new Error('A sessão ou a rodada mudou. Reabra o Workroom.');
+                        if((supreme.data()?.phase||'submissions')!=='submissions')
+                            throw new Error('A Supreme Vote já começou. As entregas estão bloqueadas.');
                         if(!Number(latest.prazo)||now()>=Number(latest.prazo))throw new Error('O prazo de entrega foi encerrado.');
                         if(saved.some(snapshot=>!snapshot.exists||snapshot.data().uid!==uid||String(snapshot.data().rodada)!==String(round)))
                             throw new Error('Sua entrega mudou em outra sessão. Reabra o Workroom.');
@@ -4316,12 +4341,12 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         const safeRefreshWorkroom = () => refreshWorkroomUI().catch(showWorkroomError);
         if(isBeautyWorkroom) sub(beautyRef(),snap=>{const phase=snap.data()?.phase||'first';if(observedBeautyPhase!==phase){observedBeautyPhase=phase;if(looksLoaded)safeRefreshWorkroom();}});
         if(globalState.themeId==='theme_next_supreme'){
-            let tieAvailable=false;
+            let observed='submissions';
             sub(supremeRef(),snap=>{
                 const step=snap.data();
-                const available=step?.phase==='closed'&&step.tiesPrepared;
-                if(tieAvailable===!!available)return;
-                tieAvailable=!!available;
+                const phase=step?.phase==='closed'&&step.tiesPrepared?'ties':step?.phase||'submissions';
+                if(observed===phase)return;
+                observed=phase;
                 if(looksLoaded)safeRefreshWorkroom();
             });
         }
@@ -5127,9 +5152,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
     const fauArchiveAllowsLook=(state,reveal,look,sourceId)=>{
       if(state.liberado!==true||!look.uid)return false;
       if(['theme_beauty_eye','theme_next_supreme'].includes(look.themeId)&&look.themeId!==state.themeId)return false;
-      const slot=Number(look.slot);
       if(state.themeId==='theme_next_supreme'){
-        return reveal?.phase==='selected'&&Array.isArray(reveal.winners)&&reveal.winners.some(w=>w.uid===look.uid&&Number(w.slot)===slot);
+        return supremeLookSelected(supremeSelectedSlots(reveal),look);
       }
       if(state.themeId==='theme_beauty_eye'){
         const beautySlot=fauBeautyArchiveSlot(look,sourceId);
@@ -5201,9 +5225,10 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             ...look,round,beautySlot:fauBeautyArchiveSlot(look)
           });
         });
-        const publications=[...publishedLooks.values()];
-        const roundMetadata=new Map(publications.map(look=>[look.round,look]));
+        const roundMetadata=new Map([...publishedLooks.values()].map(look=>[look.round,look]));
         ranks.forEach(rank=>roundMetadata.set(roundKey(rank.round),rank));
+        const publications=await fauSupremeWinnersOnly([...publishedLooks.values()],roundMetadata);
+        if(!body.isConnected)return;
         const archiveWeekNumber=value=>fauArchiveWeekNumber(value,roundMetadata.get(roundKey(value)));
         const compareRounds=(a,b)=>fauArchiveSort(a,b,roundMetadata.get(a),roundMetadata.get(b));
         weekLabel=value=>fauRoundDisplayName(value,roundMetadata.get(roundKey(value)));
@@ -6270,6 +6295,10 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                     juryHistoryMetadata.set(r,v);
                     if(v.themeId&&SEASON_THEMES[v.themeId]&&!juryHistoryThemes.has(r))juryHistoryThemes.set(r,v.themeId);
                 });
+                const submitted=(lookResult.value?.docs||[]).map(d=>({...d.data(),id:d.id}));
+                const visibleIds=new Set((await fauSupremeWinnersOnly(submitted,juryHistoryMetadata)).map(l=>l.id));
+                const excludedIds=new Set(submitted.filter(l=>!visibleIds.has(l.id)).map(l=>l.id));
+                juryHistoryRows=juryHistoryRows.filter(row=>!excludedIds.has(row.look));
             }catch(error){console.warn('[jury history rounds]',error);}
             if(globalState.rodada!=null) {
                 const r=String(globalState.rodada);
@@ -6372,6 +6401,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                                   </section>`;
                                 })() : `${secondVision&&original?`<div class="fau-jury-compare"><div class="fau-jury-compare-tabs" role="group" aria-label="Modo de visualização"><button type="button" data-action="jury-compare" data-mode="second" aria-pressed="true">ANOTHER POINT OF VIEW</button><button type="button" data-action="jury-compare" data-mode="both" aria-pressed="false">COMPARE</button></div><div class="fau-jury-compare-grid" data-mode="second">${[original,look].map((item,i)=>`<figure data-vision="${i?"second":"original"}"><figcaption>${i?"ANOTHER POINT OF VIEW":"MY VISION"}</figcaption><button type="button" data-action="jury-enlarge" data-src="${esc(item.url)}" aria-label="Ampliar ${esc(item.titulo||"look")}"><img src="${esc(item.url)}" alt="${esc(item.titulo||"Look")}" loading="lazy"></button><strong>${esc(item.titulo||"Sem título")}</strong><small>${esc(i||isAdmin||globalState.liberado?juryLiveName(item):'Criação original')}</small></figure>`).join("")}</div></div>`:`<img src="${esc(look.url)}" class="fau-jury-look-photo w-full img-look rounded border border-fashion-700 shadow-lg" loading="lazy">`}
                                     ${traitorsJury?`<p data-jury-envelope class="rounded border border-fashion-gold/40 bg-fashion-950 px-3 py-2 text-sm font-semibold text-fashion-gold">${faction||'Facção ainda não disponível'}</p>`:''}
+                                    ${globalState.themeId==='theme_next_supreme'?`<p data-jury-reference class="text-sm font-semibold text-fashion-gold">${fauSupremeSlots[Number(look.slot)-1]}</p>`:''}
                                     ${fauIsSeductionLook(look)?`<p data-jury-envelope class="rounded border border-fashion-gold/40 bg-fashion-950 px-3 py-2 text-sm font-semibold text-fashion-gold">${esc(fauSeductionElementText(look) || 'Elemento não localizado')}</p>`:''}
                                     ${creativeDossier(look,!fauIsSeductionLook(look))}${secondVision&&!original?`<p class="font-cinzel text-fashion-gold text-sm">${esc(look.titulo||"Sem título")}</p>`:""}<details class="fau-jury-dossier bg-fashion-950 rounded border border-fashion-700"><summary class="flex items-center justify-between gap-2 p-3 cursor-pointer text-fashion-gold text-xs font-semibold"><span>${secondVision?('LER CONCEITO ORIGINAL RECEBIDO'+(original?' · '+esc(original.titulo||'')+' — '+esc(juryLiveName(original)):'')):`LER CONCEITO · ${esc(look.titulo || 'Sem título')}`}</span><span aria-hidden="true">⌄</span></summary><p class="text-xs text-gray-300 leading-relaxed whitespace-pre-wrap px-3 pb-3">${esc(look.mem)}</p></details>`}
                             </div>
@@ -6469,6 +6499,11 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             await db.runTransaction(async tx=>{
               const state=(await tx.get(db.doc('config/estado'))).data()||{};
               if(auth.currentUser?.uid!==jurorUid||String(state.rodada)!==String(targetLook.rodada)||state.notasEncerradas)throw new Error('A rodada mudou ou as notas foram encerradas.');
+              if(state.themeId==='theme_next_supreme'){
+                const selection=(await tx.get(supremeRef(state.rodada))).data();
+                if(!supremeLookSelected(supremeSelectedSlots(selection),targetLook))
+                    throw new Error('Apenas a Suprema vencedora pode ser avaliada.');
+              }
               if(traitorsJury&&state.themeId!=='theme_traitors')throw new Error('A rodada mudou. Reabra a avaliação.');
               if(beautyJury){
                 const phase=(await tx.get(db.doc(`beauty_dinamicas/${state.rodada}`))).data();
@@ -6517,8 +6552,9 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         let supremeAllJuryLooks=[];
         let supremeJuryState=null;
         const refreshSupremeJury=()=>{
+            const slots=supremeSelectedSlots(supremeJuryState);
             looks=globalState.themeId==='theme_next_supreme'
-                ? (supremeJuryState?.phase==='selected' ? supremeAllJuryLooks.filter(l=>supremeJuryState.winners?.some(w=>w.uid===l.uid&&w.slot===l.slot)) : [])
+                ? supremeAllJuryLooks.filter(l=>supremeLookSelected(slots,l))
                 : supremeAllJuryLooks;
             looks=sortJuryLooks(beautyJury?looks.filter(l=>Number(l.slot||1)===1||beautySecondOpen()):looks);
             refreshJuryUI();
@@ -6631,12 +6667,13 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             renderView('<div class="bg-fashion-900 border border-fashion-gold/40 rounded-lg p-8 text-center"><h2 class="font-cinzel text-fashion-gold text-xl">👁️ THE EXHIBITION IS NOT OPEN</h2><p class="text-sm text-gray-300 mt-3">A passarela será aberta após a autorização da produção.</p></div>');
             return;
         }
-        if (!globalState.liberado && !isAdmin && !(globalState.themeId==='theme_next_supreme' && (await supremeState()).phase==='voting')) {
+        if (!globalState.liberado && !isAdmin) {
             renderView(`
                 <div class="bg-fashion-900 border border-fashion-700 p-12 rounded-lg text-center space-y-4 max-w-xl mx-auto my-12">
                     <i class="fa-solid fa-lock text-fashion-gold text-3xl"></i>
                     <h2 class="font-cinzel text-xl text-white">The Runway está fechada</h2>
                     <p class="text-xs text-gray-400 leading-relaxed font-light">Os Designers estão finalizando suas criações e escolhas de direção criativa. O desfile começará em breve.</p>
+                    ${globalState.themeId==='theme_next_supreme'&&isCastVoter()?'<button type="button" onclick="navigate(\'tribunal\')" class="rounded border border-fashion-gold px-4 py-3 text-sm text-fashion-gold">Ir para The Voting Room</button>':''}
                 </div>
             `);
             return;
@@ -6649,7 +6686,6 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         let banquetBroadcast = null;
         let beautyBroadcast = null;
         let supremeBroadcast = null;
-        let supremeMyVotes = [];
         let runwayNamesByUid = new Map();
         const runwayName = look => runwayNamesByUid.get(String(look.uid)) || look.ate || 'Designer';
         const sortRunwayLooks = items => [...items].sort((a,b)=>runwayName(a).localeCompare(runwayName(b),'pt-BR',{sensitivity:'base',numeric:true}) || (Number(a.slot)||0)-(Number(b.slot)||0) || String(a.id).localeCompare(String(b.id)));
@@ -6667,7 +6703,6 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 ${isAdmin && !globalState.liberado ? `<div id="fauAdminRunwayPreview" class="fau-preview-chip" role="status">PREVIEW · ADMIN ONLY</div>` : ''}
                 ${isAdmin && !globalState.liberado ? '' : runwayOpening()}
                 <section id="fauReunionPublic" class="hidden rounded-xl border border-fashion-gold/50 bg-fashion-950 p-5 space-y-3"><p class="text-[10px] text-fashion-gold tracking-[.25em]">THE REUNION · SEASON SECRETS</p><h3 class="font-cinzel text-xl">The Final Reveal</h3><div id="fauReunionCards" class="grid md:grid-cols-2 gap-3"></div></section>
-                <div id="supremeVotingBox"></div>
                 <section id="fauCeremonyPublic" class="hidden rounded-2xl border border-fashion-gold/60 bg-gradient-to-b from-fashion-900 to-black p-6 text-center space-y-4" aria-live="polite"><p class="text-[10px] tracking-[.35em] text-fashion-gold">🎬 THE RESULTS SHOW · LIVE REVEAL</p><h3 id="fauCeremonyTitle" class="font-cinzel text-2xl text-white"></h3><p id="fauCeremonyMessage" class="text-gray-300"></p><p id="fauCeremonyStep" class="text-[10px] text-fashion-gold"></p></section><div id="publishedRankingBox"></div>
                 <div id="faceOffComparisonBox" class="hidden bg-fashion-900 border border-fashion-gold/40 p-6 rounded-lg space-y-4"></div>
                 <div class="fau-runway-minihead" aria-label="Desfile"><span>THE RUNWAY</span><strong>${esc(fauRoundDisplayName())}</strong></div>
@@ -6742,9 +6777,12 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         runwayRoot?.addEventListener('keydown',onRunwayImageKey);
         unsubsTab.push(()=>{runwayRoot?.removeEventListener('click',openRunwayCloseup);runwayRoot?.removeEventListener('keydown',onRunwayImageKey);runwayViewer?.remove();runwayViewer=null;});
         // Public-only broadcast collections: no direct access to private votes or juror scores.
-        sub(db.collection('fau_publications').orderBy('createdAt','desc').limit(40),snap=>{
+        let archiveFeedVersion=0;
+        sub(db.collection('fau_publications').orderBy('createdAt','desc').limit(40),async snap=>{
+            const version=++archiveFeedVersion;
             const news=snap.docs.map(d=>d.data()).filter(x=>x.published===true && x.kind==='press');
-            const archive=snap.docs.map(d=>d.data()).filter(x=>x.published===true && x.kind==='archive');
+            const archive=await fauSupremeWinnersOnly(snap.docs.map(d=>d.data()).filter(x=>x.published===true && x.kind==='archive'));
+            if(!runwayRoot.isConnected||version!==archiveFeedVersion||activeTab!=='runway')return;
             const press=$('#fauPressFeed'),gallery=$('#fauPublicArchive');
             if(press)press.innerHTML=news.slice(0,8).map(x=>`<article class="rounded-lg border border-fashion-700 p-3"><p class="text-[10px] text-fashion-gold">${esc(x.round||'FAU NEWS')}</p><h4 class="font-cinzel text-white mt-1">${esc(x.title)}</h4><p class="text-gray-400 mt-2">${esc(x.description||'')}</p></article>`).join('')||'<p class="text-gray-400">Nenhum anúncio publicado ainda.</p>';
             if(gallery)gallery.innerHTML=archive.map(x=>`<article class="rounded-lg border border-fashion-700 overflow-hidden">${x.image?`<img src="${esc(x.image)}" alt="${esc(x.title)}" class="w-full aspect-[3/4] object-cover" loading="lazy">`:''}<div class="p-3"><p class="text-fashion-gold text-[10px]">${esc(x.round ? fauRoundDisplayName(x.round) : 'TEMPORADA')}</p><p class="text-white font-cinzel">${esc(x.title)}</p><p class="text-gray-400 mt-1">${esc(x.description||'')}</p></div></article>`).join('')||'<p class="text-gray-400 col-span-full">As criações históricas aparecerão quando a produção publicá-las.</p>';
@@ -6770,6 +6808,10 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             if(!button || !isAdmin || !runwayRoot?.contains(button))return;
             const look=looks.find(item=>String(item.id)===button.dataset.fauWhatsapp);
             if(!look)return;
+            const supreme=globalState.themeId==='theme_next_supreme';
+            if(supreme&&!supremeLookSelected(supremeSelectedSlots(supremeBroadcast),look)){
+                showToast('Confirme a Suprema vencedora antes de compartilhar.');return;
+            }
             const week02=globalState.themeId==='w02_new_form';
             const original=button.innerHTML;
             button.disabled=true;button.textContent='PREPARANDO FOTOS…';
@@ -6826,7 +6868,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                     if(!faction)throw new Error('Não foi possível localizar a facção deste Designer. Confira a escolha no Black Banquet.');
                     factionLine=`${faction}\n\n`;
                 }
-                const caption=beautyShare?`*${runwayName(look)}*\n\n*${secondVision?'ANOTHER POINT OF VIEW':'MY VISION'}*\n\n_${look.titulo||'Nova criação'}_${secondVision?(sourceLook?`\n\nReleitura de _${sourceLook.titulo}_ — ${runwayName(sourceLook)}`:''):`\n\n${look.mem||''}`}`:`*${runwayName(look)}*\n\n${mutationLine}${envelope}${factionLine}${fauMariaCaption(look)}_${look.titulo||'Nova criação'}_\n\n${look.mem||''}`;
+                const supremeLine=supreme?`${fauSupremeSlots[Number(look.slot)-1]}\n\n`:'';
+                const caption=beautyShare?`*${runwayName(look)}*\n\n*${secondVision?'ANOTHER POINT OF VIEW':'MY VISION'}*\n\n_${look.titulo||'Nova criação'}_${secondVision?(sourceLook?`\n\nReleitura de _${sourceLook.titulo}_ — ${runwayName(sourceLook)}`:''):`\n\n${look.mem||''}`}`:`*${runwayName(look)}*\n\n${mutationLine}${envelope}${factionLine}${supremeLine}${fauMariaCaption(look)}_${look.titulo||'Nova criação'}_\n\n${look.mem||''}`;
                 if(navigator.share && navigator.canShare?.({files})){
                     try{
                         await navigator.share({files,text:caption});
@@ -6930,20 +6973,9 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 `;
             };
             if(globalState.themeId==='theme_next_supreme') {
-                const box=$('#supremeVotingBox');
-                const pairs=[...new Set(looks.map(l=>l.uid))].map(uid=>({uid,items:looks.filter(l=>l.uid===uid)})).filter(p=>p.items.length===2);
-                if(supremeBroadcast?.phase==='voting' && currentUser.role==='estilista') {
-                    box.innerHTML=`<div class="border border-fashion-gold rounded-xl bg-fashion-950 p-5 space-y-5"><h3 class="font-cinzel text-fashion-gold text-xl">👑 THE SUPREME VOTE · THE PEOPLE DECIDE</h3><p class="text-xs text-gray-300">Escolha secretamente UMA Suprema por Designer. Não é permitido votar na próprio Designer.</p>${pairs.filter(p=>p.uid!==currentUser.uid).map(p=>{
-                        const old=p.items.find(l=>l.slot===1),next=p.items.find(l=>l.slot===2);
-                        const mine=supremeMyVotes.find(v=>v.targetUid===p.uid);
-                        return `<section class="border-t border-fashion-gold/30 pt-4 space-y-3"><h4 class="font-cinzel text-white">${esc(runwayName(old||next))}</h4><div class="grid grid-cols-2 gap-3">${[old,next].map((l,i)=>`<div class="space-y-2"><img src="${esc(l?.url||'')}" class="w-full img-look rounded"><p class="text-xs text-fashion-gold">${i===0?'👑 OLD SUPREME':'⚡ NEXT SUPREME'}</p><button data-supreme-vote="${esc(p.uid)}|${i+1}" class="w-full rounded px-2 py-2 text-xs ${mine?.slot===i+1?'bg-fashion-gold text-black':'bg-fashion-800 text-white border border-fashion-gold/40'}">${mine?.slot===i+1?'✓ Seu voto':'Votar para salvar'}</button></div>`).join('')}</div></section>`;
-                    }).join('')}</div>`;
-                    $('#runwayGrid').innerHTML=''; $('#runwayGroups').innerHTML=''; return;
-                }
-                box.innerHTML='';
                 if(supremeBroadcast?.phase==='selected') {
-                    const winners=supremeBroadcast.winners||[];
-                    $('#runwayGrid').innerHTML=looks.filter(l=>winners.some(w=>w.uid===l.uid&&w.slot===l.slot)).map(renderLook).join('');
+                    const winners=supremeSelectedSlots(supremeBroadcast);
+                    $('#runwayGrid').innerHTML=looks.filter(l=>supremeLookSelected(winners,l)).map(renderLook).join('');
                     $('#runwayGroups').innerHTML='';return;
                 }
                 if(!isAdmin) {
@@ -6974,22 +7006,6 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         };
 
         $('#mainView').onclick = safeExec(async e => {
-            const supremeBtn=e.target.closest('button[data-supreme-vote]');
-            if(supremeBtn) {
-                if(globalState.themeId!=='theme_next_supreme'||!isCastVoter()||supremeBroadcast?.phase!=='voting') throw new Error('A votação Supreme não está aberta.');
-                const [targetUid,rawSlot]=supremeBtn.dataset.supremeVote.split('|');
-                if(targetUid===currentUser.uid) throw new Error('Você não pode votar na próprio Designer.');
-                const slot=Number(rawSlot);
-                if(![1,2].includes(slot)) throw new Error('Suprema inválida.');
-                const rodada=globalState.rodada,voterUid=currentUser.uid,stepRef=supremeRef();
-                await db.runTransaction(async tx=>{
-                    const [season,step]=await Promise.all([tx.get(db.doc('config/estado')),tx.get(stepRef)]);
-                    const state=season.data()||{};
-                    if(auth.currentUser?.uid!==voterUid||String(state.rodada)!==String(rodada)||state.themeId!=='theme_next_supreme'||step.data()?.phase!=='voting')throw new Error('A votação Supreme foi encerrada ou a rodada mudou.');
-                    tx.set(db.doc(`supreme_votos/${rodada}_${voterUid}_${targetUid}`),{rodada,voterUid,targetUid,slot,t:now()});
-                });
-                showToast('Voto secreto registrado.');return;
-            }
             const reactBtn = e.target.closest('button[data-react]');
             if (reactBtn) {
                 const [lookId, emoji] = reactBtn.dataset.react.split('|');
@@ -7080,7 +7096,6 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         });
         if(globalState.themeId==='theme_next_supreme') {
             sub(supremeRef(),snap=>{supremeBroadcast=snap.data()||null;refreshRunwayUI();});
-            if(currentUser.role==='estilista') sub(db.collection('supreme_votos').where('rodada','==',globalState.rodada || 'sem-rodada').where('voterUid','==',currentUser.uid),snap=>{supremeMyVotes=snap.docs.map(d=>d.data());refreshRunwayUI();});
         }
         if (globalState.themeId === 'theme_beauty_eye') {
             let privateAssignments=null;
@@ -7137,7 +7152,281 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
     };
 
     // 6. VOTAÇÃO DO ELENCO (ÍCONE & FORA DE MODA)
+    const roundStateRef=db.doc('config/estado');
+    const resultContext=()=>{
+      if(!isAdmin||currentUser?.role!=='admin'||auth.currentUser?.uid!==currentUser.uid||!globalState.rodada)throw new Error('Acesso exclusivo da produção com rodada ativa.');
+      const state=globalState,round=String(state.rodada);
+      return {state,round,actor:currentUser.uid,actorName:currentUser.ate,
+        history:db.collection('ranking_historico').doc(round),
+        publicHistory:db.collection('ranking_historico_publico').doc(round),
+        titles:db.collection('fau_titulos_publicos').doc(round)};
+    };
+    const readResultState=async(tx,context)=>{
+      const state=(await tx.get(roundStateRef)).data()||{};
+      if(auth.currentUser?.uid!==context.actor||String(state.rodada)!==context.round)throw new Error('A sessão ou a rodada mudou. Atualize a página.');
+      return state;
+    };
+    const readTwistResult=async(tx,context,ref)=>{
+      const state=await readResultState(tx,context);
+      if(state.themeId!==context.state.themeId||state.resultsInputVersion!==context.state.resultsInputVersion||
+        state.salvationBallotVersion!==context.state.salvationBallotVersion)throw new Error('A dinâmica mudou. Confira a apuração novamente.');
+      return {state,twist:(await tx.get(ref)).data()||{}};
+    };
+    const writeResultAudit=(tx,ref,context,action,details)=>{
+      tx.set(ref,{action,details,round:context.round,actor:context.actor,actorName:context.actorName||'Produção',at:firebase.firestore.FieldValue.serverTimestamp()});
+    };
+
+    const mountSupremeDesk=(supremeDesk,publishRunway)=>{
+        if(!supremeDesk||!isAdmin)return;
+        const deskRound=String(globalState.rodada||'');
+        const reference=supremeRef(deskRound);
+        const phases={submissions:'Recebendo entregas',voting:'Votação aberta',closed:'Votação encerrada',selected:'Supremas confirmadas'};
+        let busy=false;
+        const showDesk=async()=>{
+            const [snapshot,desk]=await Promise.all([reference.get(),supremeBallotDesk(deskRound)]);
+            const state=snapshot.data()||{phase:'submissions'};
+            const complete=!desk.missingLooks.length&&!desk.pending.length;
+            let results=state.phase==='selected'?state.winners||[]:state.phase==='closed'&&state.tiesPrepared&&complete
+                ? await supremeResolveTies(await supremeResults(desk),desk.ballots,deskRound,state.deciders) : [];
+            if(state.phase==='selected'){
+                const history=await db.collection('auditoria_producao').where('round','==',deskRound)
+                    .where('action','==','supreme_winners_selected').get().catch(()=>null);
+                const audit=history?.docs.map(doc=>doc.data().details?.results).find(Array.isArray);
+                if(audit){
+                    const byUid=new Map(audit.map(row=>[row.uid,row]));
+                    results=results.map(row=>({...byUid.get(row.uid),...row}));
+                }
+            }
+            if(!supremeDesk.isConnected||String(globalState.rodada)!==deskRound)return;
+            const ties=results.filter(row=>!row.slot);
+            let action=null;
+            if(state.phase==='submissions')action={id:'btnSupremeOpen',text:'Abrir Supreme Vote',disabled:!!desk.missingLooks.length};
+            if(state.phase==='voting')action={id:'btnSupremeClose',text:'Encerrar votação',disabled:!complete};
+            if(state.phase==='closed'){
+                if(!complete)action={id:'btnSupremeOpen',text:'Reabrir votação',disabled:!!desk.missingLooks.length};
+                else if(!state.tiesPrepared)action={id:'btnSupremePrepare',text:'Preparar desempates'};
+                else action={id:'btnSupremePublish',text:'Confirmar Supremas vencedoras',disabled:!results.length||!!ties.length};
+            }
+            if(state.phase==='selected'&&!globalState.liberado&&publishRunway)action={id:'btnSupremeRunway',text:'Publicar Passarela'};
+            const missing=state.phase==='submissions'||desk.missingLooks.length?desk.missingLooks:[];
+            supremeDesk.innerHTML=`
+                <h4 class="font-cinzel text-lg text-fashion-gold">Supreme Vote</h4>
+                <div role="status" class="rounded border border-fashion-700 bg-fashion-900 p-3 space-y-1">
+                    <p class="font-semibold text-white">${esc(phases[state.phase]||state.phase)}</p>
+                    <p class="text-sm text-gray-300">${desk.eligible.length-desk.missingLooks.length}/${desk.eligible.length} duplas entregues</p>
+                    ${state.phase==='submissions'?'':`<p class="text-sm text-gray-300">${desk.eligible.length-desk.pending.length}/${desk.eligible.length} Designers terminaram de votar · ${desk.ballots.length}/${desk.eligible.length*(desk.eligible.length-1)} escolhas</p>`}
+                </div>
+                ${missing.length?`<section class="space-y-1"><h5 class="text-sm font-semibold text-fashion-gold">Faltam entregar</h5><ul class="text-sm text-gray-300">${missing.map(row=>`<li>${esc(row.ate)}</li>`).join('')}</ul></section>`:''}
+                ${state.phase!=='submissions'&&desk.pending.length?`<section class="space-y-1"><h5 class="text-sm font-semibold text-fashion-gold">Faltam votar</h5><ul class="text-sm text-gray-300">${desk.pending.map(row=>`<li>${esc(row.ate)} · ${row.targets.length} ${row.targets.length===1?'escolha pendente':'escolhas pendentes'}</li>`).join('')}</ul></section>`:''}
+                ${ties.length?`<section class="space-y-1"><h5 class="text-sm font-semibold text-fashion-gold">Aguardando desempate no Workroom</h5><ul class="text-sm text-gray-300">${ties.map(row=>`<li>${esc(row.ate)}</li>`).join('')}</ul></section>`:''}
+                ${results.length?`<section class="space-y-2"><h5 class="text-sm font-semibold text-fashion-gold">Resultado por Designer</h5>
+                    ${results.map(row=>`<p class="border-b border-fashion-700 pb-2 text-sm break-words"><strong>${esc(row.ate)}</strong>
+                        ${Number.isInteger(row.old)&&Number.isInteger(row.next)?`<span class="block text-xs text-gray-300">Old ${row.old} × ${row.next} Next</span>`:''}
+                        <span class="block text-xs text-fashion-gold">${row.slot?`${fauSupremeSlots[row.slot-1]}${row.decidedBy?` · ${esc(row.decidedBy)}`:''}`:'Empate pendente'}</span></p>`).join('')}
+                </section>`:''}
+                ${state.phase==='selected'?`<p class="text-sm text-gray-300">${globalState.liberado?'A Passarela está publicada.':'Publique a Passarela para liberar as vencedoras aos participantes.'}</p>`:''}
+                <div class="flex flex-wrap gap-2">
+                    ${action?`<button type="button" id="${action.id}" ${action.disabled?'disabled':''} class="min-h-[44px] rounded bg-fashion-gold px-4 py-2 text-sm font-semibold text-black disabled:opacity-50">${action.text}</button>`:''}
+                    <button type="button" id="btnSupremePreview" class="min-h-[44px] rounded border border-fashion-700 px-4 py-2 text-sm text-fashion-gold">Atualizar acompanhamento</button>
+                </div>`;
+        };
+        const refreshDesk=async()=>{
+            try{await showDesk();}
+            catch(error){
+                if(supremeDesk.isConnected)supremeDesk.innerHTML=`<p role="status" class="text-sm text-amber-200">${esc(error.message||'Não foi possível carregar a Supreme Vote.')}</p><button type="button" id="btnSupremePreview" class="rounded border border-fashion-gold p-3 text-fashion-gold">Tentar novamente</button>`;
+            }
+        };
+        const prepareTies=async context=>{
+            const [snapshot,desk]=await Promise.all([reference.get(),supremeBallotDesk(context.round)]);
+            const state=snapshot.data();
+            if(state?.phase!=='closed')throw new Error('Encerre a votação antes de preparar os desempates.');
+            if(state.tiesPrepared)return;
+            const results=await supremeResults(desk);
+            const deciders=results.some(row=>!row.slot)?await supremePreviousDeciders(context):{iconUid:null,winUid:null};
+            const resolved=await supremeResolveTies(results,desk.ballots,context.round,deciders);
+            const pendingUids=resolved.filter(row=>!row.slot).map(row=>row.uid);
+            await db.runTransaction(async tx=>{
+                const {twist}=await readTwistResult(tx,context,reference);
+                if(twist.phase!=='closed'||!fauSameStateValue(twist.closedAt,state.closedAt))
+                    throw new Error('A votação mudou. Atualize o acompanhamento.');
+                if(twist.tiesPrepared)return;
+                const tieVersion=(Number(twist.tieVersion)||0)+1;
+                for(const uid of pendingUids){
+                    tx.set(supremePendingRef(uid,context.round),{pending:true,uid,round:context.round,tieVersion});
+                }
+                tx.update(reference,{tiesPrepared:true,deciders,tieVersion});
+            });
+        };
+        const actions={
+            btnSupremeOpen:async context=>{
+                const [snapshot,desk]=await Promise.all([reference.get(),supremeBallotDesk(context.round)]);
+                const phase=snapshot.data()?.phase||'submissions';
+                if(!['submissions','closed'].includes(phase))throw new Error('A votação já está aberta ou as Supremas foram confirmadas.');
+                if(desk.missingLooks.length)throw new Error('Entregas incompletas: '+desk.missingLooks.map(row=>row.ate).join(', '));
+                if(phase==='closed'&&!desk.pending.length)throw new Error('Todas as cédulas estão completas.');
+                if(!productionConfirm(phase==='closed'?'Reabrir a votação e manter os votos anteriores?':'Abrir a votação secreta Old Supreme × Next Supreme para o elenco?'))return;
+                const auditRef=db.collection('auditoria_producao').doc();
+                await db.runTransaction(async tx=>{
+                    const {twist}=await readTwistResult(tx,context,reference);
+                    if((twist.phase||'submissions')!==phase)throw new Error('A votação mudou. Atualize o acompanhamento.');
+                    tx.set(reference,{phase:'voting',round:context.state.rodada,tiesPrepared:false,
+                        openedBy:context.actor,openedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
+                    writeResultAudit(tx,auditRef,context,phase==='closed'?'supreme_vote_reopened':'supreme_vote_open',{});
+                });
+                showToast('A Supreme Vote está aberta.');
+            },
+            btnSupremeClose:async context=>{
+                await supremeResults(await supremeBallotDesk(context.round));
+                if(!productionConfirm('Encerrar a Supreme Vote e preparar os desempates?'))return;
+                const auditRef=db.collection('auditoria_producao').doc();
+                await db.runTransaction(async tx=>{
+                    const {twist}=await readTwistResult(tx,context,reference);
+                    if(twist.phase!=='voting')throw new Error('A votação já mudou. Atualize o acompanhamento.');
+                    tx.update(reference,{phase:'closed',tiesPrepared:false,closedBy:context.actor,closedAt:firebase.firestore.FieldValue.serverTimestamp()});
+                    writeResultAudit(tx,auditRef,context,'supreme_vote_closed',{});
+                });
+                try{
+                    await prepareTies(context);
+                    showToast('Votação encerrada. Confira o resultado por Designer.');
+                }catch(error){
+                    throw new Error('Votação encerrada. Use Preparar desempates para continuar. '+error.message);
+                }
+            },
+            btnSupremePrepare:async context=>{
+                await prepareTies(context);
+                showToast('Desempates preparados.');
+            },
+            btnSupremeRunway:publishRunway,
+            btnSupremePublish:async context=>{
+                const state=(await reference.get()).data();
+                if(state?.phase!=='closed'||!state.tiesPrepared)throw new Error('Encerre a votação e prepare os desempates antes de confirmar.');
+                const desk=await supremeBallotDesk(context.round);
+                const results=await supremeResolveTies(await supremeResults(desk),desk.ballots,context.round,state.deciders);
+                if(results.some(row=>!row.slot))throw new Error('Aguarde as escolhas de desempate no Workroom.');
+                if(!productionConfirm('Confirmar as Supremas vencedoras para avaliação do júri?'))return;
+                const winners=results.map(({uid,slot,ate})=>({uid,slot,ate}));
+                const auditRef=db.collection('auditoria_producao').doc();
+                await db.runTransaction(async tx=>{
+                    const {twist}=await readTwistResult(tx,context,reference);
+                    if(twist.phase!=='closed'||!fauSameStateValue(twist,state))throw new Error('A Supreme Vote mudou. Confira o resultado novamente.');
+                    tx.update(reference,{phase:'selected',winners,publishedBy:context.actor,publishedAt:firebase.firestore.FieldValue.serverTimestamp()});
+                    writeResultAudit(tx,auditRef,context,'supreme_winners_selected',{results:results.map(({uid,slot,old,next,decidedBy})=>({uid,slot,old,next,decidedBy}))});
+                });
+                showToast('Supremas escolhidas.');
+            }
+        };
+        supremeDesk.innerHTML='<p role="status" class="text-sm text-gray-300">Carregando a Supreme Vote…</p>';
+        supremeDesk.onclick=safeExec(async event=>{
+            const button=event.target.closest('button');
+            if(!button||busy)return;
+            busy=true;button.disabled=true;
+            try{
+                const action=actions[button.id];
+                if(action){
+                    const context=resultContext();
+                    if(context.round!==deskRound||context.state.themeId!=='theme_next_supreme')throw new Error('A rodada mudou. Atualize o painel.');
+                    await action(context);
+                }
+            }finally{
+                await refreshDesk();
+                busy=false;
+            }
+        });
+        void refreshDesk();
+    };
+
+    const fauMountSupremeVote=()=>{
+        const rodada=globalState.rodada,voterUid=currentUser.uid,stepRef=supremeRef(rodada);
+        renderView(`<section class="max-w-3xl mx-auto rounded-xl border border-fashion-gold/40 bg-fashion-950 p-4 space-y-4">
+            <p class="text-xs tracking-widest text-fashion-gold">THE VOTING ROOM</p>
+            <h2 class="font-cinzel text-xl text-white">Supreme Vote</h2>
+            <div id="supremeVotingBox" class="space-y-4"><p role="status" class="text-sm text-gray-300">Consultando a votação…</p></div>
+        </section>`);
+        const host=$('#supremeVotingBox');
+        let phase=null,pairs=[],votes=new Map(),saving=false;
+        const activeDesigner=profile=>profile.role==='estilista'&&!profile.out&&!profile.disabled;
+        const renderBallot=()=>{
+            if(!host.isConnected)return;
+            const completed=pairs.filter(pair=>votes.has(pair.uid)).length;
+            host.innerHTML=`<p class="text-sm text-gray-300">Escolha uma Suprema por colega. Você pode mudar seu voto até a urna fechar.</p>
+                <p role="status" class="text-sm text-fashion-gold">${completed} de ${pairs.length} escolhas registradas</p>
+                ${pairs.map(pair=>`<section class="border-t border-fashion-gold/30 pt-4 space-y-2"><h3 class="font-cinzel text-white">${esc(pair.name)}</h3>
+                    <div class="grid grid-cols-2 gap-3">${pair.looks.map((look,i)=>{
+                        const selected=votes.get(pair.uid)===i+1;
+                        return `<div class="min-w-0 space-y-2"><img src="${esc(look.url)}" alt="${fauSupremeSlots[i]} de ${esc(pair.name)}" loading="lazy" class="w-full img-look rounded">
+                            <p class="text-xs text-fashion-gold">${fauSupremeSlots[i]}</p><button type="button" data-supreme-vote="${esc(pair.uid)}|${i+1}" aria-label="Votar em ${fauSupremeSlots[i]} de ${esc(pair.name)}" aria-pressed="${selected}" class="w-full rounded px-2 py-3 text-xs ${selected?'bg-fashion-gold text-black':'bg-fashion-800 text-white border border-fashion-gold/40'}">${selected?'Seu voto ✓':'Votar'}</button></div>`;
+                    }).join('')}</div></section>`).join('')||'<p class="text-sm text-gray-300">Nenhuma dupla disponível para votar.</p>'}`;
+        };
+        const loadBallot=async()=>{
+            try{
+                const [looks,profiles,mine]=await Promise.all([
+                    workroomRoundLooks(rodada).get(),
+                    db.collection('perfis').where('role','==','estilista').get(),
+                    db.collection('supreme_votos').where('rodada','==',rodada).where('voterUid','==',voterUid).get()
+                ]);
+                if(!host.isConnected||phase!=='voting')return;
+                const lookByDesigner=new Map();
+                looks.docs.forEach(doc=>{
+                    const look=doc.data(),slot=Number(look.slot);
+                    if(!look.uid||!look.url||![1,2].includes(slot))return;
+                    if(!lookByDesigner.has(look.uid))lookByDesigner.set(look.uid,new Map());
+                    lookByDesigner.get(look.uid).set(slot,look);
+                });
+                pairs=profiles.docs.filter(doc=>doc.id!==voterUid&&activeDesigner(doc.data())&&lookByDesigner.get(doc.id)?.size===2)
+                    .map(doc=>({uid:doc.id,name:doc.data().ate||'Designer',looks:[1,2].map(slot=>lookByDesigner.get(doc.id).get(slot))}))
+                    .sort((a,b)=>a.name.localeCompare(b.name,'pt-BR',{sensitivity:'base',numeric:true}));
+                votes=new Map(mine.docs.map(doc=>doc.data()).filter(v=>[1,2].includes(v.slot)).map(v=>[v.targetUid,v.slot]));
+                renderBallot();
+            }catch(error){
+                if(!host.isConnected||phase!=='voting')return;
+                host.innerHTML='<p role="status" class="text-sm text-amber-200">Não foi possível carregar as duplas. <button type="button" class="underline" data-supreme-retry>Tentar novamente</button></p>';
+            }
+        };
+        sub(stepRef,snap=>{
+            const next=snap.data()?.phase||'submissions';
+            if(!host.isConnected||next===phase)return;
+            phase=next;
+            if(phase==='voting'&&isCastVoter()){void loadBallot();return;}
+            const message=phase==='voting'?'A votação é reservada aos Designers ativos.':
+                phase==='submissions'?'Aguarde a Direção abrir a Supreme Vote.':
+                'A Supreme Vote foi encerrada.';
+            host.innerHTML=`<p role="status" class="text-sm text-gray-300">${message}</p>`;
+        });
+        host.onclick=safeExec(async event=>{
+            if(event.target.closest('[data-supreme-retry]')){await loadBallot();return;}
+            const button=event.target.closest('[data-supreme-vote]');
+            if(!button||saving)return;
+            const [targetUid,rawSlot]=button.dataset.supremeVote.split('|');
+            if(targetUid===voterUid)throw new Error('Você não pode votar na própria dupla.');
+            const slot=Number(rawSlot);
+            if(![1,2].includes(slot)||!pairs.some(pair=>pair.uid===targetUid))throw new Error('Suprema inválida.');
+            if(!isCastVoter()||phase!=='voting')throw new Error('A Supreme Vote não está aberta.');
+            saving=true;button.disabled=true;
+            try{
+                await db.runTransaction(async tx=>{
+                    const [season,step]=await Promise.all([tx.get(db.doc('config/estado')),tx.get(stepRef)]);
+                    const state=season.data()||{};
+                    if(auth.currentUser?.uid!==voterUid||String(state.rodada)!==String(rodada)||state.themeId!=='theme_next_supreme'||step.data()?.phase!=='voting')
+                        throw new Error('A Supreme Vote foi encerrada ou a rodada mudou.');
+                    tx.set(db.doc(`supreme_votos/${rodada}_${voterUid}_${targetUid}`),{rodada,voterUid,targetUid,slot,t:now()});
+                });
+                votes.set(targetUid,slot);
+                if(phase==='voting')renderBallot();
+                showToast('Voto secreto registrado.');
+            }finally{
+                saving=false;button.disabled=false;
+            }
+        });
+    };
     VIEWS.tribunal = async () => {
+        if(globalState.themeId==='theme_next_supreme'&&globalState.rodada&&!globalState.liberado&&!globalState.urna){
+            if(isAdmin){
+                renderView('<section class="max-w-3xl mx-auto rounded-xl border border-fashion-gold/40 bg-fashion-950 p-4 space-y-4"><p class="text-xs tracking-widest text-fashion-gold">THE VOTING ROOM · DIREÇÃO</p><div id="fauSupremeDesk" class="space-y-3"></div></section>');
+                mountSupremeDesk($('#fauSupremeDesk'));
+                return;
+            }
+            return fauMountSupremeVote();
+        }
         if(globalState.themeId==='theme_rest_in_style'){
             const st=await restState();
             if(st.phase==='judging'&&currentUser.role==='estilista'&&!(st.pool||[]).some(x=>x.uid===currentUser.uid)){
@@ -7273,13 +7562,19 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         const candidatesSnap=await db.collection('perfis').where('role','==','estilista').get();
         const candidates=candidatesSnap.docs.filter(d=>!d.data().out&&!d.data().disabled&&d.id!==currentUser.uid).sort((a,b)=>(a.data().ate||'').localeCompare(b.data().ate||'', 'pt-BR', {sensitivity:'base', numeric:true}));
         // Exibe a criação enviada nesta rodada, nunca a foto de perfil do Designer.
-        const ballotLooksSnap=await db.collection('looks').where('rodada','==',roundAtOpen).get();
+        const supremeBallot=globalState.themeId==='theme_next_supreme';
+        const [ballotLooksSnap,selection]=await Promise.all([
+          workroomRoundLooks(roundAtOpen).get(),
+          supremeBallot?supremeRef(roundAtOpen).get():null
+        ]);
+        const supremeSlots=supremeSelectedSlots(selection?.data());
         const ballotLooks=new Map();
         const dualBallot=globalState.themeId==='theme_beauty_eye';
         const ballotSecondLooks=new Map();
         ballotLooksSnap.docs.forEach(doc=>{
           const look=doc.data();
           if(!look.uid || !look.url)return;
+          if(supremeBallot&&!supremeLookSelected(supremeSlots,look))return;
           const target=dualBallot && Number(look.slot)===2 ? ballotSecondLooks : ballotLooks;
           if(!target.has(look.uid))target.set(look.uid,look.url);
         });
@@ -7422,7 +7717,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
 
             const supremeRankingState=globalState.themeId==='theme_next_supreme' ? await supremeState() : null;
             if(!allowIncomplete&&supremeRankingState&&supremeRankingState.phase!=='selected')throw new Error('A Supreme Vote precisa ser concluída antes de apurar o ranking.');
-            const supremeWinners=new Map((supremeRankingState?.winners||[]).map(w=>[w.uid,`${globalState.rodada}_${w.uid}_${w.slot-1}`]));
+            const supremeSlots=supremeSelectedSlots(supremeRankingState);
             const round=String(globalState.rodada??'');
             const beauty=globalState.themeId==='theme_beauty_eye';
             const isFinal=globalState.fase==='final';
@@ -7433,7 +7728,9 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 if(beauty&&(state.phase==='first'||Number(globalState.prazo)>now()))throw new Error('Aguarde o encerramento da segunda etapa.');
                 requiredJury=await fauResultJury(round,evaluations,beauty?state.juryUids:null,beauty);
             }
-            const lookSnap=!allowIncomplete&&round?await workroomRoundLooks(globalState.rodada).get():null;
+            const lookSnap=round&&(!allowIncomplete||supremeSlots.size)?await workroomRoundLooks(globalState.rodada).get():null;
+            const supremeWinners=new Map((lookSnap?.docs||[]).filter(doc=>supremeLookSelected(supremeSlots,doc.data()))
+                .map(doc=>[doc.data().uid,doc.id]));
             const latestScores=requiredJury?fauLatestOfficialEvaluations(evaluations,lookSnap.docs,round,requiredJury):[];
             const evaluationsByLook = new Map();
             const pendingDesigners = new Set();
@@ -9007,6 +9304,14 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
           if(!isAdmin)throw new Error('Acesso exclusivo do ADM.');
           const round=String(globalState.rodada||'');
           if(!round)throw new Error('Configure a rodada primeiro.');
+          const supreme=globalState.themeId==='theme_next_supreme';
+          const selection=supreme?await supremeRef(round).get():null;
+          const selectedSlots=supremeSelectedSlots(selection?.data());
+          if(supreme&&!selectedSlots.size){
+            const root=fauBroadcastRoot();
+            if(root)root.textContent='Confirme as Supremas vencedoras para preparar as fotos e legendas.';
+            return;
+          }
           const [rankSnap,lookSnap,critSnap,profileSnap,directCritiques]=await Promise.all([
             db.collection('ranking_historico').doc(round).get(),
             workroomRoundLooks(round).get(),
@@ -9058,7 +9363,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             rank=[...submitted.values()].sort((a,b)=>a.ate.localeCompare(b.ate,'pt-BR',{sensitivity:'base'}));
           }
           if(!rank.length)throw new Error('Ainda não há envios ou avaliações para preparar a sequência.');
-          const looks=lookSnap.docs.map(d=>({id:d.id,...d.data()}));
+          const looks=lookSnap.docs.map(d=>({id:d.id,...d.data()})).filter(look=>!supreme||supremeLookSelected(selectedSlots,look));
           if(globalState.themeId==='theme_art_seduction')await Promise.all(looks.filter(look=>!fauSeductionElement(look)).map(async look=>{
             const element=await fauReadSeductionEnvelope(look);
             if(element)look.twistValue=element;
@@ -9104,7 +9409,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
           const broadcastLooks=r=>looks.filter(l=>{
             if(!(l.url||l.image||l.img||l.foto))return false;
             if(l.uid&&r.uid&&String(l.uid)===String(r.uid))return true;
-            if(globalState.themeId==='theme_unica_maria'&&l.uid&&r.uid)return false;
+            if((supreme||globalState.themeId==='theme_unica_maria')&&l.uid&&r.uid)return false;
             return normalizedName(l.ate)===normalizedName(r.ate||r.nome||'Designer');
           }).sort((a,b)=>Number(a.slot||1)-Number(b.slot||1));
           const dual=globalState.themeId==='theme_beauty_eye';
@@ -9118,7 +9423,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const position=hasRank?(Number(r.pos||r.posicao)||index+1):null;
             const status=String(r.status||'').toUpperCase().replace(/\bTOP\b/g,'HIGH').replace(/^WIN.*$/,'WIN');
             const selected=selectedLooks(r),look=selected[0],photo=photoUrl(look);
-            const reference=(fauMariaCaption(look)||fauSeductionEnvelopeCaption(look)).trim();
+            const reference=(supreme?fauSupremeSlots[Number(look?.slot)-1]||'':fauMariaCaption(look)||fauSeductionEnvelopeCaption(look)).trim();
             const related=critiques.filter(c=>matchesCritiqueDesigner(c,r));
             const sorted=related.slice().sort(orderCritiques);
             const label=`${position?position+'º LUGAR — ':''}${name}`;
@@ -9153,7 +9458,9 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const name=String(r.ate||r.nome||'Designer');
             const position=hasRank?(Number(r.pos)||i+1):null,status=String(r.status||'').toUpperCase();
             const selected=selectedLooks(r);
-            messages.push({key:`${i}:foto`,text:`*${position?position+'º LUGAR — ':''}${name.replace(/[*~_`]/g,' ')}*\n\n${fauMariaCaption(selected[0])||fauSeductionEnvelopeCaption(selected[0])}${captionTitlesFor(selected)}${status?`\n\n*${status}*`:''}`});
+            const reference=supreme&&selected[0]?`${fauSupremeSlots[Number(selected[0].slot)-1]}\n\n`:
+              fauMariaCaption(selected[0])||fauSeductionEnvelopeCaption(selected[0]);
+            messages.push({key:`${i}:foto`,text:`*${position?position+'º LUGAR — ':''}${name.replace(/[*~_`]/g,' ')}*\n\n${reference}${captionTitlesFor(selected)}${status?`\n\n*${status}*`:''}`});
             const related=critiques.filter(c=>matchesCritiqueDesigner(c,r)).sort(orderCritiques);
             related.forEach((c,j)=>{
               const juror=isHostJuror(c)?'FAU':jurorName(c);
@@ -9306,23 +9613,9 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             }finally{submit.disabled=!ballotIsOpen(globalState,type.value);}
           });
         })();
-        const roundStateRef=db.doc('config/estado');
-        const resultContext=()=>{
-          if(!isAdmin||currentUser?.role!=='admin'||auth.currentUser?.uid!==currentUser.uid||!globalState.rodada)throw new Error('Acesso exclusivo da produção com rodada ativa.');
-          const state=globalState,round=String(state.rodada);
-          return {state,round,actor:currentUser.uid,actorName:currentUser.ate,
-            history:db.collection('ranking_historico').doc(round),
-            publicHistory:db.collection('ranking_historico_publico').doc(round),
-            titles:db.collection('fau_titulos_publicos').doc(round)};
-        };
         const sameSalvationPool=(a,b)=>{
           const normalize=pool=>Array.isArray(pool)?pool.map(row=>[row?.uid??null,row?.ate??null]):null;
           return JSON.stringify(normalize(a))===JSON.stringify(normalize(b));
-        };
-        const readResultState=async(tx,context)=>{
-          const state=(await tx.get(roundStateRef)).data()||{};
-          if(auth.currentUser?.uid!==context.actor||String(state.rodada)!==context.round)throw new Error('A sessão ou a rodada mudou. Atualize a página.');
-          return state;
         };
         const scoreFreeRows=rows=>rows.map(({uid,ate,status})=>({uid,ate,status}));
         const publicRankingRows=async(rows)=>{
@@ -9344,15 +9637,6 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             throw new Error('O histórico público e o privado divergem. Revise os registros oficiais antes de publicar.');
           }
           return official;
-        };
-        const readTwistResult=async(tx,context,ref)=>{
-          const state=await readResultState(tx,context);
-          if(state.themeId!==context.state.themeId||state.resultsInputVersion!==context.state.resultsInputVersion||
-            state.salvationBallotVersion!==context.state.salvationBallotVersion)throw new Error('A dinâmica mudou. Confira a apuração novamente.');
-          return {state,twist:(await tx.get(ref)).data()||{}};
-        };
-        const writeResultAudit=(tx,ref,context,action,details)=>{
-          tx.set(ref,{action,details,round:context.round,actor:context.actor,actorName:context.actorName||'Produção',at:firebase.firestore.FieldValue.serverTimestamp()});
         };
         const prepareRoundRanking=async(state,standings,publicHistory)=>{
             standings=[...standings].sort(fauCompareWeeklyStandings);
@@ -10002,7 +10286,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 const image=[look.url,look.image,look.img,look.foto].find(fauArchiveImage);
                 if(!image)return;
                 const slot=archiveState.themeId==='theme_beauty_eye'?fauBeautyArchiveSlot(look,doc.id):look.slot||null;
-                tx.set(refs[index].target,{kind:'archive',round,title:String(look.titulo||look.title||look.ate||'Look').slice(0,LOOK_TITLE_MAX_LENGTH),description:String(look.mem||look.concept||look.conceito||'').slice(0,700),image,published:true,sourceLookId:doc.id,uid:look.uid,designer:look.ate||'',slot,createdAt:now(),createdBy:actor});
+                tx.set(refs[index].target,{kind:'archive',round,themeId:archiveState.themeId||null,title:String(look.titulo||look.title||look.ate||'Look').slice(0,LOOK_TITLE_MAX_LENGTH),description:String(look.mem||look.concept||look.conceito||'').slice(0,700),image,published:true,sourceLookId:doc.id,uid:look.uid,designer:look.ate||'',slot,createdAt:now(),createdBy:actor});
                 added++;
               });
               return added;
@@ -10917,164 +11201,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             showToast('Bottom 3 confirmado. Abra a urna quando desejar.');
         });
 
-        const supremeDesk=$('#fauSupremeDesk');
-        if(supremeDesk){
-            const deskRound=String(globalState.rodada||'');
-            const reference=supremeRef(deskRound);
-            const phases={submissions:'Recebendo entregas',voting:'Votação aberta',closed:'Votação encerrada',selected:'Supremas confirmadas'};
-            let busy=false;
-            const showDesk=async()=>{
-                const [snapshot,desk]=await Promise.all([reference.get(),supremeBallotDesk(deskRound)]);
-                const state=snapshot.data()||{phase:'submissions'};
-                const complete=!desk.missingLooks.length&&!desk.pending.length;
-                let results=state.phase==='selected'?state.winners||[]:state.phase==='closed'&&state.tiesPrepared&&complete
-                    ? await supremeResolveTies(await supremeResults(desk),desk.ballots,deskRound,state.deciders) : [];
-                if(state.phase==='selected'){
-                    const history=await db.collection('auditoria_producao').where('round','==',deskRound)
-                        .where('action','==','supreme_winners_selected').get().catch(()=>null);
-                    const audit=history?.docs.map(doc=>doc.data().details?.results).find(Array.isArray);
-                    if(audit){
-                        const byUid=new Map(audit.map(row=>[row.uid,row]));
-                        results=results.map(row=>({...byUid.get(row.uid),...row}));
-                    }
-                }
-                if(!supremeDesk.isConnected||String(globalState.rodada)!==deskRound)return;
-                const ties=results.filter(row=>!row.slot);
-                let action=null;
-                if(state.phase==='submissions')action={id:'btnSupremeOpen',text:'Abrir Supreme Vote',disabled:!!desk.missingLooks.length};
-                if(state.phase==='voting')action={id:'btnSupremeClose',text:'Encerrar votação',disabled:!complete};
-                if(state.phase==='closed'){
-                    if(!complete)action={id:'btnSupremeOpen',text:'Reabrir votação',disabled:!!desk.missingLooks.length};
-                    else if(!state.tiesPrepared)action={id:'btnSupremePrepare',text:'Preparar desempates'};
-                    else action={id:'btnSupremePublish',text:'Confirmar Supremas vencedoras',disabled:!results.length||!!ties.length};
-                }
-                if(state.phase==='selected'&&!globalState.liberado)action={id:'btnSupremeRunway',text:'Publicar Passarela'};
-                const missing=state.phase==='submissions'||desk.missingLooks.length?desk.missingLooks:[];
-                supremeDesk.innerHTML=`
-                    <h4 class="font-cinzel text-lg text-fashion-gold">Supreme Vote</h4>
-                    <div role="status" class="rounded border border-fashion-700 bg-fashion-900 p-3 space-y-1">
-                        <p class="font-semibold text-white">${esc(phases[state.phase]||state.phase)}</p>
-                        <p class="text-sm text-gray-300">${desk.eligible.length-desk.missingLooks.length}/${desk.eligible.length} duplas entregues</p>
-                        ${state.phase==='submissions'?'':`<p class="text-sm text-gray-300">${desk.eligible.length-desk.pending.length}/${desk.eligible.length} Designers terminaram de votar · ${desk.ballots.length}/${desk.eligible.length*(desk.eligible.length-1)} escolhas</p>`}
-                    </div>
-                    ${missing.length?`<section class="space-y-1"><h5 class="text-sm font-semibold text-fashion-gold">Faltam entregar</h5><ul class="text-sm text-gray-300">${missing.map(row=>`<li>${esc(row.ate)}</li>`).join('')}</ul></section>`:''}
-                    ${state.phase!=='submissions'&&desk.pending.length?`<section class="space-y-1"><h5 class="text-sm font-semibold text-fashion-gold">Faltam votar</h5><ul class="text-sm text-gray-300">${desk.pending.map(row=>`<li>${esc(row.ate)} · ${row.targets.length} ${row.targets.length===1?'escolha pendente':'escolhas pendentes'}</li>`).join('')}</ul></section>`:''}
-                    ${ties.length?`<section class="space-y-1"><h5 class="text-sm font-semibold text-fashion-gold">Aguardando desempate no Workroom</h5><ul class="text-sm text-gray-300">${ties.map(row=>`<li>${esc(row.ate)}</li>`).join('')}</ul></section>`:''}
-                    ${results.length?`<section class="space-y-2"><h5 class="text-sm font-semibold text-fashion-gold">Resultado por Designer</h5>
-                        ${results.map(row=>`<p class="border-b border-fashion-700 pb-2 text-sm break-words"><strong>${esc(row.ate)}</strong>
-                            ${Number.isInteger(row.old)&&Number.isInteger(row.next)?`<span class="block text-xs text-gray-300">Old ${row.old} × ${row.next} Next</span>`:''}
-                            <span class="block text-xs text-fashion-gold">${row.slot?`${fauSupremeSlots[row.slot-1]}${row.decidedBy?` · ${esc(row.decidedBy)}`:''}`:'Empate pendente'}</span></p>`).join('')}
-                    </section>`:''}
-                    ${state.phase==='selected'?`<p class="text-sm text-gray-300">${globalState.liberado?'A Passarela está publicada.':'Publique a Passarela para liberar as vencedoras aos participantes.'}</p>`:''}
-                    <div class="flex flex-wrap gap-2">
-                        ${action?`<button type="button" id="${action.id}" ${action.disabled?'disabled':''} class="min-h-[44px] rounded bg-fashion-gold px-4 py-2 text-sm font-semibold text-black disabled:opacity-50">${action.text}</button>`:''}
-                        <button type="button" id="btnSupremePreview" class="min-h-[44px] rounded border border-fashion-700 px-4 py-2 text-sm text-fashion-gold">Atualizar acompanhamento</button>
-                    </div>`;
-            };
-            const refreshDesk=async()=>{
-                try{await showDesk();}
-                catch(error){
-                    if(supremeDesk.isConnected)supremeDesk.innerHTML=`<p role="status" class="text-sm text-amber-200">${esc(error.message||'Não foi possível carregar a Supreme Vote.')}</p><button type="button" id="btnSupremePreview" class="rounded border border-fashion-gold p-3 text-fashion-gold">Tentar novamente</button>`;
-                }
-            };
-            const prepareTies=async context=>{
-                const [snapshot,desk]=await Promise.all([reference.get(),supremeBallotDesk(context.round)]);
-                const state=snapshot.data();
-                if(state?.phase!=='closed')throw new Error('Encerre a votação antes de preparar os desempates.');
-                if(state.tiesPrepared)return;
-                const results=await supremeResults(desk);
-                const deciders=results.some(row=>!row.slot)?await supremePreviousDeciders(context):{iconUid:null,winUid:null};
-                const resolved=await supremeResolveTies(results,desk.ballots,context.round,deciders);
-                const pendingUids=resolved.filter(row=>!row.slot).map(row=>row.uid);
-                await db.runTransaction(async tx=>{
-                    const {twist}=await readTwistResult(tx,context,reference);
-                    if(twist.phase!=='closed'||!fauSameStateValue(twist.closedAt,state.closedAt))
-                        throw new Error('A votação mudou. Atualize o acompanhamento.');
-                    if(twist.tiesPrepared)return;
-                    const tieVersion=(Number(twist.tieVersion)||0)+1;
-                    for(const uid of pendingUids){
-                        tx.set(supremePendingRef(uid,context.round),{pending:true,uid,round:context.round,tieVersion});
-                    }
-                    tx.update(reference,{tiesPrepared:true,deciders,tieVersion});
-                });
-            };
-            const actions={
-                btnSupremeOpen:async context=>{
-                    const [snapshot,desk]=await Promise.all([reference.get(),supremeBallotDesk(context.round)]);
-                    const phase=snapshot.data()?.phase||'submissions';
-                    if(!['submissions','closed'].includes(phase))throw new Error('A votação já está aberta ou as Supremas foram confirmadas.');
-                    if(desk.missingLooks.length)throw new Error('Entregas incompletas: '+desk.missingLooks.map(row=>row.ate).join(', '));
-                    if(phase==='closed'&&!desk.pending.length)throw new Error('Todas as cédulas estão completas.');
-                    if(!productionConfirm(phase==='closed'?'Reabrir a votação e manter os votos anteriores?':'Abrir a votação secreta Old Supreme × Next Supreme para o elenco?'))return;
-                    const auditRef=db.collection('auditoria_producao').doc();
-                    await db.runTransaction(async tx=>{
-                        const {twist}=await readTwistResult(tx,context,reference);
-                        if((twist.phase||'submissions')!==phase)throw new Error('A votação mudou. Atualize o acompanhamento.');
-                        tx.set(reference,{phase:'voting',round:context.state.rodada,tiesPrepared:false,
-                            openedBy:context.actor,openedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
-                        writeResultAudit(tx,auditRef,context,phase==='closed'?'supreme_vote_reopened':'supreme_vote_open',{});
-                    });
-                    showToast('A Supreme Vote está aberta.');
-                },
-                btnSupremeClose:async context=>{
-                    await supremeResults(await supremeBallotDesk(context.round));
-                    if(!productionConfirm('Encerrar a Supreme Vote e preparar os desempates?'))return;
-                    const auditRef=db.collection('auditoria_producao').doc();
-                    await db.runTransaction(async tx=>{
-                        const {twist}=await readTwistResult(tx,context,reference);
-                        if(twist.phase!=='voting')throw new Error('A votação já mudou. Atualize o acompanhamento.');
-                        tx.update(reference,{phase:'closed',tiesPrepared:false,closedBy:context.actor,closedAt:firebase.firestore.FieldValue.serverTimestamp()});
-                        writeResultAudit(tx,auditRef,context,'supreme_vote_closed',{});
-                    });
-                    try{
-                        await prepareTies(context);
-                        showToast('Votação encerrada. Confira o resultado por Designer.');
-                    }catch(error){
-                        throw new Error('Votação encerrada. Use Preparar desempates para continuar. '+error.message);
-                    }
-                },
-                btnSupremePrepare:async context=>{
-                    await prepareTies(context);
-                    showToast('Desempates preparados.');
-                },
-                btnSupremeRunway:()=>$('#btnTogglePublic').onclick(),
-                btnSupremePublish:async context=>{
-                    const state=(await reference.get()).data();
-                    if(state?.phase!=='closed'||!state.tiesPrepared)throw new Error('Encerre a votação e prepare os desempates antes de confirmar.');
-                    const desk=await supremeBallotDesk(context.round);
-                    const results=await supremeResolveTies(await supremeResults(desk),desk.ballots,context.round,state.deciders);
-                    if(results.some(row=>!row.slot))throw new Error('Aguarde as escolhas de desempate no Workroom.');
-                    if(!productionConfirm('Confirmar as Supremas vencedoras para avaliação do júri?'))return;
-                    const winners=results.map(({uid,slot,ate})=>({uid,slot,ate}));
-                    const auditRef=db.collection('auditoria_producao').doc();
-                    await db.runTransaction(async tx=>{
-                        const {twist}=await readTwistResult(tx,context,reference);
-                        if(twist.phase!=='closed'||!fauSameStateValue(twist,state))throw new Error('A Supreme Vote mudou. Confira o resultado novamente.');
-                        tx.update(reference,{phase:'selected',winners,publishedBy:context.actor,publishedAt:firebase.firestore.FieldValue.serverTimestamp()});
-                        writeResultAudit(tx,auditRef,context,'supreme_winners_selected',{results:results.map(({uid,slot,old,next,decidedBy})=>({uid,slot,old,next,decidedBy}))});
-                    });
-                    showToast('Supremas escolhidas.');
-                }
-            };
-            supremeDesk.innerHTML='<p role="status" class="text-sm text-gray-300">Carregando a Supreme Vote…</p>';
-            supremeDesk.onclick=safeExec(async event=>{
-                const button=event.target.closest('button');
-                if(!button||busy)return;
-                busy=true;button.disabled=true;
-                try{
-                    const action=actions[button.id];
-                    if(action){
-                        const context=resultContext();
-                        if(context.round!==deskRound||context.state.themeId!=='theme_next_supreme')throw new Error('A rodada mudou. Atualize o painel.');
-                        await action(context);
-                    }
-                }finally{
-                    await refreshDesk();
-                    busy=false;
-                }
-            });
-            void refreshDesk();
-        }
+        mountSupremeDesk($('#fauSupremeDesk'),()=>$('#btnTogglePublic').onclick());
         const tarantinoRef = () => db.doc(`tarantino_double_kill/${globalState.rodada}`);
         const tarantinoPreview = async () => {
             if(globalState.themeId!=='theme_tarantino') throw new Error('Apenas para Tarantino.');
@@ -12305,7 +12432,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             db.doc(`perfis/${atelierUid}`).get()
         ]);
 
-        const looks = looksSnap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => b.t - a.t);
+        const looks=(await fauSupremeWinnersOnly(looksSnap.docs.map(d=>({id:d.id,...d.data()})))).sort((a,b)=>b.t-a.t);
         const evals = evalsSnap.docs.map(d => d.data());
         const perfilData = perfilSnap.data() || {};
 
@@ -12989,7 +13116,7 @@ const root=document.getElementById('mainView');if(root)new MutationObserver(inst
 let dialog=null,previousFocus=null;
 function close(){if(!dialog)return;dialog.remove();dialog=null;document.removeEventListener('keydown',keys);if(previousFocus?.isConnected)previousFocus.focus();}
 function keys(e){if(e.key==='Escape'){e.preventDefault();close();}if(e.key==='Tab'&&dialog){e.preventDefault();dialog.querySelector('button')?.focus();}}
-function open(img){close();previousFocus=img;dialog=document.createElement('div');dialog.className='fau-jury-photo-dialog';dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('aria-label','Fotografia da criação ampliada');dialog.innerHTML='<div class="fau-jury-photo-panel"><div class="fau-jury-photo-head"><span>PROJECT RUNWAY: FAU · JURY VIEW</span><button type="button" aria-label="Fechar fotografia">✕ FECHAR</button></div><img alt="Fotografia da criação ampliada"></div>';const photo=dialog.querySelector('img');photo.src=img.currentSrc||img.src;photo.alt=img.alt||'Look para avaliação';const envelope=img.closest('.fau-jury-card')?.querySelector('[data-jury-envelope],[data-maria-reference]');if(envelope)photo.before(envelope.cloneNode(true));dialog.querySelector('button').onclick=close;dialog.addEventListener('click',e=>{if(e.target===dialog)close();});document.body.appendChild(dialog);document.addEventListener('keydown',keys);dialog.querySelector('button').focus();}
+function open(img){close();previousFocus=img;dialog=document.createElement('div');dialog.className='fau-jury-photo-dialog';dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('aria-label','Fotografia da criação ampliada');dialog.innerHTML='<div class="fau-jury-photo-panel"><div class="fau-jury-photo-head"><span>PROJECT RUNWAY: FAU · JURY VIEW</span><button type="button" aria-label="Fechar fotografia">✕ FECHAR</button></div><img alt="Fotografia da criação ampliada"></div>';const photo=dialog.querySelector('img');photo.src=img.currentSrc||img.src;photo.alt=img.alt||'Look para avaliação';const envelope=img.closest('.fau-jury-card')?.querySelector('[data-jury-envelope],[data-jury-reference],[data-maria-reference]');if(envelope)photo.before(envelope.cloneNode(true));dialog.querySelector('button').onclick=close;dialog.addEventListener('click',e=>{if(e.target===dialog)close();});document.body.appendChild(dialog);document.addEventListener('keydown',keys);dialog.querySelector('button').focus();}
 document.addEventListener('click',e=>{const img=e.target.closest?.('#juryCardsContainer img.img-look');if(!img)return;open(img);});
 document.addEventListener('keydown',e=>{if(e.key!=='Enter'&&e.key!==' ')return;const img=e.target.closest?.('#juryCardsContainer img.img-look');if(!img)return;e.preventDefault();open(img);});
 })();
@@ -13217,7 +13344,6 @@ document.addEventListener('keydown',e=>{if(e.key!=='Enter'&&e.key!==' ')return;c
 #mainView:has(#runwayGrid) #runwayGroups:empty{display:none!important}
 #mainView:has(#runwayGrid) #publishedRankingBox:empty,
 #mainView:has(#runwayGrid) #fauCritiquePublic:empty,
-#mainView:has(#runwayGrid) #supremeVotingBox:empty{display:none!important}
 @media(max-width:600px){#mainView:has(#runwayGrid) > .space-y-8{gap:10px!important}}
 </style>
 
