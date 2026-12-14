@@ -1,0 +1,20 @@
+{
+  "name": "project-runway-fau",
+  "main": "site-worker/index.mjs",
+  "compatibility_date": "2026-11-26",
+  "workers_dev": true,
+  "assets": {
+    "directory": ".",
+    "binding": "ASSETS",
+    "run_worker_first": ["/finale-guests", "/validate-finale"]
+  },
+  "vars": {
+    "FIREBASE_PROJECT": "project-runway-fau"
+  },
+  "secrets": {
+    "required": ["FIRESTORE_SERVICE_ACCOUNT", "FINALE_BALLOT_KEY"]
+  },
+  "ratelimits": [
+    { "name": "FINALE_REQUEST_LIMIT", "namespace_id": "1003", "simple": { "limit": 50, "period": 60 } }
+  ]
+}
