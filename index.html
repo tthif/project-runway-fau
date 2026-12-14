@@ -1843,6 +1843,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
     const REST_SPECIAL_VOTES_COLLECTION = 'rest_avaliacoes';
     const restCriteria = ['Criatividade e originalidade','Conceito e narrativa','Qualidade visual','Styling e composição','Interpretação do desafio'];
     const supremeRef = (round=globalState.rodada) => db.doc(`supreme_etapas/${round}`);
+    const supremePrivateRef = (round=globalState.rodada) => db.doc(`rascunhos_producao/supreme_winners_${round}`);
     const supremeState = async () => (await supremeRef().get()).data() || {phase:'submissions'};
     const supremeSelectedSlots=state=>new Map((state?.phase==='selected'&&Array.isArray(state.winners)?state.winners:[])
         .filter(row=>row.uid&&[1,2].includes(Number(row.slot))).map(row=>[row.uid,Number(row.slot)]));
@@ -1862,7 +1863,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         const snap=await db.collection('supreme_votos').where('rodada','==',round).get();
         return snap.docs.map(d=>d.data());
     };
-    const supremeBallotDesk = async (round=globalState.rodada) => {
+    const supremeBallotDesk = async round => {
         if(!isAdmin)throw new Error('Apuração restrita à produção.');
         const [lookSnap,profileSnap,votes]=await Promise.all([
             workroomRoundLooks(round).get(),
@@ -1882,56 +1883,16 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         const pending=eligible.map(voter=>({...voter,targets:eligible.filter(target=>target.uid!==voter.uid&&!ballots.has(JSON.stringify([voter.uid,target.uid])))})).filter(voter=>voter.targets.length);
         return {eligible,ballots:[...ballots.values()],missingLooks,pending};
     };
-    const supremePendingMessage=desk=>desk.pending.map(row=>row.ate+' ('+row.targets.length+')').join(', ');
-    const supremeResults = async (desk=null) => {
-        desk=desk||await supremeBallotDesk();
+    const supremeResults = desk => {
         if(desk.missingLooks.length)throw new Error('Faltam duas imagens de: '+desk.missingLooks.map(row=>row.ate).join(', '));
-        if(desk.pending.length)throw new Error('Votação incompleta. Faltam votos de: '+supremePendingMessage(desk));
+        if(desk.pending.length)throw new Error('Votação incompleta. Faltam votos de: '+desk.pending.map(row=>row.ate+' ('+row.targets.length+')').join(', '));
         return desk.eligible.map(row=>{
             const old=desk.ballots.filter(v=>v.targetUid===row.uid&&v.slot===1).length;
             const next=desk.ballots.filter(v=>v.targetUid===row.uid&&v.slot===2).length;
-            return {...row,old,next,slot:old>next?1:next>old?2:null};
+            return {...row,old,next,slot:old>next?1:2,decidedBy:old===next?'Lei da sucessão':'Maioria'};
         });
     };
-    const supremeTieRef = (uid,round=globalState.rodada) => db.doc(`supreme_desempates/${round}_${uid}`);
-    const supremePendingRef = (uid,round=globalState.rodada) => db.doc(`supreme_pendencias/${round}_${uid}`);
-    const supremePreviousDeciders = async context => {
-        const previous=Object.hasOwn(context.state,'previousRound')
-            ? String(context.state.previousRound||'')
-            : String((await db.doc('ranking_publico/atual').get()).data()?.rodada||'');
-        if(!previous||previous===context.round)return {iconUid:null,winUid:null};
-        const [titles,rank]=await Promise.all([
-            db.doc(`fau_titulos_publicos/${previous}`).get(),
-            db.doc(`ranking_historico_publico/${previous}`).get()
-        ]);
-        const title=titles.data(),ranking=rank.data();
-        let rows=ranking?.published!==false&&Array.isArray(ranking?.rows)&&ranking.rows.length?ranking.rows:null;
-        if(!rows){
-            const internal=(await db.doc(`ranking_historico/${previous}`).get()).data();
-            if(internal?.published===true&&Array.isArray(internal.rows))rows=internal.rows;
-        }
-        const winners=(rows||[]).filter(row=>fauArchiveIsWinner(row.status));
-        return {iconUid:title?.published===true?title.icon||null:null,winUid:winners.length===1?winners[0].uid||null:null};
-    };
-    const supremeResolveTies = async (results,votes,round,{iconUid=null,winUid=null}={}) =>
-        Promise.all(results.map(async row=>{
-            if(row.slot)return {...row,decidedBy:'Maioria'};
-            const iconVote=votes.find(vote=>vote.targetUid===row.uid&&vote.voterUid===iconUid);
-            if(iconVote)return {...row,slot:iconVote.slot,decidedBy:'Ícone da rodada anterior'};
-            const winVote=votes.find(vote=>vote.targetUid===row.uid&&vote.voterUid===winUid);
-            if(winVote)return {...row,slot:winVote.slot,decidedBy:'WIN da rodada anterior'};
-            const own=(await supremeTieRef(row.uid,round).get()).data();
-            if(own?.uid===row.uid&&String(own.rodada)===String(round)&&[1,2].includes(own.slot)){
-                return {...row,slot:own.slot,decidedBy:'Escolha do Designer'};
-            }
-            return {...row,decidedBy:'pending_self'};
-        }));
-    const supremeOwnTieStatus = async (round,uid,tieVersion) => {
-        const [own,pending]=await Promise.all([supremeTieRef(uid,round).get(),supremePendingRef(uid,round).get()]);
-        const request=pending.data();
-        return request?.pending===true&&request.uid===uid&&String(request.round)===String(round)&&
-            request.tieVersion===tieVersion&&!own.exists;
-    };
+    const supremeSuccessionRule='A Old Supreme só permanece se tiver mais votos. Em caso de empate, a Next Supreme assume.';
     // A FAZENDA: ALL STARS — corrente pública somente após a ativação explícita.
     const restaRef = () => db.doc(`resta_um/${globalState.rodada}`);
     const restaState = async () => (await restaRef().get()).data() || null;
@@ -3937,44 +3898,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                     });
                 }
             }
-            let supremeWorkroomState=null;
-            if(globalState.themeId==='theme_next_supreme') {
-                $('#fauSupremeOwnTie')?.remove();
-                const ss=supremeWorkroomState=await supremeState();
-                if(ss.phase==='closed'&&ss.tiesPrepared) {
-                    const round=String(globalState.rodada),uid=currentUser.uid;
-                    if(await supremeOwnTieStatus(round,uid,ss.tieVersion) && renderVersion===workroomRenderVersion) {
-                        const tieBox=document.createElement('section');
-                        tieBox.id='fauSupremeOwnTie';
-                        tieBox.className='bg-fashion-950 border border-fashion-gold rounded-lg p-5 mb-5 space-y-3';
-                        tieBox.innerHTML=`<h3 class="font-cinzel text-fashion-gold">👑 THE FINAL SAY · YOUR CROWN</h3><p class="text-xs text-gray-300">A votação terminou empatada. O Ícone da Moda e o WIN não conseguiram desempatar sua disputa. Você decide qual Suprema continuará.</p><div class="flex gap-2"><button data-own-supreme="1" class="bg-fashion-gold text-black px-4 py-2 rounded">OLD SUPREME</button><button data-own-supreme="2" class="bg-fashion-gold text-black px-4 py-2 rounded">NEXT SUPREME</button></div>`;
-                        document.querySelector('#workroomFormModule').before(tieBox);
-                        tieBox.querySelectorAll('[data-own-supreme]').forEach(btn=>btn.onclick=safeExec(async()=>{
-                            const slot=Number(btn.dataset.ownSupreme);
-                            if(![1,2].includes(slot)||!window.confirm(`Confirmar ${fauSupremeSlots[slot-1]} como sua escolha definitiva?`))return;
-                            const tie=supremeTieRef(uid,round);
-                            await db.runTransaction(async tx=>{
-                                const [season,step,pending,own]=await Promise.all([
-                                    tx.get(db.doc('config/estado')),tx.get(supremeRef(round)),
-                                    tx.get(supremePendingRef(uid,round)),tx.get(tie)
-                                ]);
-                                const state=season.data(),request=pending.data();
-                                if(auth.currentUser?.uid!==uid||!isCastVoter()||String(state?.rodada)!==round||
-                                    state.themeId!=='theme_next_supreme'||step.data()?.phase!=='closed'||
-                                    !step.data()?.tiesPrepared){
-                                    throw new Error('O desempate foi encerrado ou a rodada mudou.');
-                                }
-                                if(request?.pending!==true||request.uid!==uid||String(request.round)!==round||
-                                    request.tieVersion!==step.data().tieVersion||own.exists){
-                                    throw new Error('Seu desempate já foi registrado ou está indisponível.');
-                                }
-                                tx.set(tie,{uid,rodada:round,slot,decidedAt:firebase.firestore.FieldValue.serverTimestamp()});
-                            });
-                            showToast('Sua escolha foi registrada em sigilo.');navigate('work');
-                        }));
-                    }
-                }
-            }
+            const supremeWorkroomState=globalState.themeId==='theme_next_supreme'?await supremeState():null;
             if (renderVersion !== workroomRenderVersion || !document.getElementById('workroomFormModule')) return;
             const formSlot = $('#workroomFormModule');
             if(getTheme()?.id==='theme_next_supreme'){
@@ -4396,8 +4320,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         if(globalState.themeId==='theme_next_supreme'){
             let observed='submissions';
             sub(supremeRef(),snap=>{
-                const step=snap.data();
-                const phase=step?.phase==='closed'&&step.tiesPrepared?'ties':step?.phase||'submissions';
+                const phase=snap.data()?.phase||'submissions';
                 if(observed===phase)return;
                 observed=phase;
                 if(looksLoaded)safeRefreshWorkroom();
@@ -6813,6 +6736,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         let banquetBroadcast = null;
         let beautyBroadcast = null;
         let supremeBroadcast = null;
+        let supremePrivateWinners = null;
         let runwayNamesByUid = new Map();
         const runwayName = look => runwayNamesByUid.get(String(look.uid)) || look.ate || 'Designer';
         const sortRunwayLooks = items => [...items].sort((a,b)=>runwayName(a).localeCompare(runwayName(b),'pt-BR',{sensitivity:'base',numeric:true}) || (Number(a.slot)||0)-(Number(b.slot)||0) || String(a.id).localeCompare(String(b.id)));
@@ -7115,7 +7039,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                     $('#runwayGrid').innerHTML='';return;
                 }
                 if(supremeBroadcast?.phase==='selected') {
-                    const winners=supremeSelectedSlots(supremeBroadcast);
+                    const winners=supremeSelectedSlots(supremePrivateWinners?{...supremeBroadcast,winners:supremePrivateWinners}:supremeBroadcast);
                     $('#runwayGrid').innerHTML=looks.filter(l=>supremeLookSelected(winners,l)).map(renderLook).join('');
                     $('#runwayGroups').innerHTML='';return;
                 }
@@ -7245,6 +7169,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         });
         if(globalState.themeId==='theme_next_supreme') {
             sub(supremeRef(),snap=>{supremeBroadcast=snap.data()||{phase:'submissions'};refreshRunwayUI();});
+            if(isAdmin)sub(supremePrivateRef(),snap=>{supremePrivateWinners=snap.data()?.winners||null;refreshRunwayUI();});
         }
         if (globalState.themeId === 'theme_beauty_eye') {
             let privateAssignments=null;
@@ -7345,12 +7270,14 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         const phases={submissions:'Recebendo entregas',voting:'Votação aberta',closed:'Votação encerrada',selected:'Supremas confirmadas'};
         let busy=false;
         const showDesk=async()=>{
-            const [snapshot,desk]=await Promise.all([reference.get(),supremeBallotDesk(deskRound)]);
-            const state=snapshot.data()||{phase:'submissions'};
+            const state=(await reference.get()).data()||{phase:'submissions'};
+            const desk=await supremeBallotDesk(deskRound);
             const complete=!desk.missingLooks.length&&!desk.pending.length;
-            let results=state.phase==='selected'?state.winners||[]:state.phase==='closed'&&state.tiesPrepared&&complete
-                ? await supremeResolveTies(await supremeResults(desk),desk.ballots,deskRound,state.deciders) : [];
+            let results=state.phase==='selected'?state.winners||[]:state.phase==='closed'&&complete
+                ? supremeResults(desk) : [];
             if(state.phase==='selected'){
+                const selection=(await supremePrivateRef(deskRound).get()).data();
+                results=selection?.winners||results;
                 const history=await db.collection('auditoria_producao').where('round','==',deskRound)
                     .where('action','==','supreme_winners_selected').get().catch(()=>null);
                 const audit=history?.docs.map(doc=>doc.data().details?.results).find(Array.isArray);
@@ -7360,31 +7287,29 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 }
             }
             if(!supremeDesk.isConnected||String(globalState.rodada)!==deskRound)return;
-            const ties=results.filter(row=>!row.slot);
             let action=null;
             if(state.phase==='submissions')action={id:'btnSupremeOpen',text:'Abrir Supreme Vote',disabled:!!desk.missingLooks.length};
             if(state.phase==='voting')action={id:'btnSupremeClose',text:'Encerrar votação',disabled:!complete};
             if(state.phase==='closed'){
                 if(!complete)action={id:'btnSupremeOpen',text:'Reabrir votação',disabled:!!desk.missingLooks.length};
-                else if(!state.tiesPrepared)action={id:'btnSupremePrepare',text:'Preparar desempates'};
-                else action={id:'btnSupremePublish',text:'Confirmar Supremas vencedoras',disabled:!results.length||!!ties.length};
+                else action={id:'btnSupremePublish',text:'Confirmar Supremas vencedoras'};
             }
             if(state.phase==='selected'&&!globalState.liberado&&publishRunway)action={id:'btnSupremeRunway',text:'Publicar Passarela'};
             const missing=state.phase==='submissions'||desk.missingLooks.length?desk.missingLooks:[];
             supremeDesk.innerHTML=`
                 <h4 class="font-cinzel text-lg text-fashion-gold">Supreme Vote</h4>
+                <p class="text-sm text-gray-300">${supremeSuccessionRule}</p>
                 <div role="status" class="rounded border border-fashion-700 bg-fashion-900 p-3 space-y-1">
                     <p class="font-semibold text-white">${esc(phases[state.phase]||state.phase)}</p>
                     <p class="text-sm text-gray-300">${desk.eligible.length-desk.missingLooks.length}/${desk.eligible.length} duplas entregues</p>
                     ${state.phase==='submissions'?'':`<p class="text-sm text-gray-300">${desk.eligible.length-desk.pending.length}/${desk.eligible.length} Designers terminaram de votar · ${desk.ballots.length}/${desk.eligible.length*(desk.eligible.length-1)} escolhas</p>`}
                 </div>
                 ${missing.length?`<section class="space-y-1"><h5 class="text-sm font-semibold text-fashion-gold">Faltam entregar</h5><ul class="text-sm text-gray-300">${missing.map(row=>`<li>${esc(row.ate)}</li>`).join('')}</ul></section>`:''}
-                ${state.phase!=='submissions'&&desk.pending.length?`<section class="space-y-1"><h5 class="text-sm font-semibold text-fashion-gold">Faltam votar</h5><ul class="text-sm text-gray-300">${desk.pending.map(row=>`<li>${esc(row.ate)} · ${row.targets.length} ${row.targets.length===1?'escolha pendente':'escolhas pendentes'}</li>`).join('')}</ul></section>`:''}
-                ${ties.length?`<section class="space-y-1"><h5 class="text-sm font-semibold text-fashion-gold">Aguardando desempate no Workroom</h5><ul class="text-sm text-gray-300">${ties.map(row=>`<li>${esc(row.ate)}</li>`).join('')}</ul></section>`:''}
+                ${state.phase!=='submissions'&&desk.pending.length?`<section class="space-y-1"><h5 class="text-sm font-semibold text-fashion-gold">Votos pendentes</h5><ul class="text-sm text-gray-300">${desk.pending.map(row=>`<li>${esc(row.ate)} · ${row.targets.length} ${row.targets.length===1?'escolha pendente':'escolhas pendentes'}</li>`).join('')}</ul></section>`:''}
                 ${results.length?`<section class="space-y-2"><h5 class="text-sm font-semibold text-fashion-gold">Resultado por Designer</h5>
                     ${results.map(row=>`<p class="border-b border-fashion-700 pb-2 text-sm break-words"><strong>${esc(row.ate)}</strong>
                         ${Number.isInteger(row.old)&&Number.isInteger(row.next)?`<span class="block text-xs text-gray-300">Old ${row.old} × ${row.next} Next</span>`:''}
-                        <span class="block text-xs text-fashion-gold">${row.slot?`${fauSupremeSlots[row.slot-1]}${row.decidedBy?` · ${esc(row.decidedBy)}`:''}`:'Empate pendente'}</span></p>`).join('')}
+                        <span class="block text-xs text-fashion-gold">${fauSupremeSlots[row.slot-1]}${row.decidedBy?` · ${esc(row.decidedBy)}`:''}</span></p>`).join('')}
                 </section>`:''}
                 ${state.phase==='selected'?`<p class="text-sm text-gray-300">${globalState.liberado?'A Passarela está publicada.':'Publique a Passarela para liberar as vencedoras aos participantes.'}</p>`:''}
                 <div class="flex flex-wrap gap-2">
@@ -7398,80 +7323,50 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 if(supremeDesk.isConnected)supremeDesk.innerHTML=`<p role="status" class="text-sm text-amber-200">${esc(error.message||'Não foi possível carregar a Supreme Vote.')}</p><button type="button" id="btnSupremePreview" class="rounded border border-fashion-gold p-3 text-fashion-gold">Tentar novamente</button>`;
             }
         };
-        const prepareTies=async context=>{
-            const [snapshot,desk]=await Promise.all([reference.get(),supremeBallotDesk(context.round)]);
-            const state=snapshot.data();
-            if(state?.phase!=='closed')throw new Error('Encerre a votação antes de preparar os desempates.');
-            if(state.tiesPrepared)return;
-            const results=await supremeResults(desk);
-            const deciders=results.some(row=>!row.slot)?await supremePreviousDeciders(context):{iconUid:null,winUid:null};
-            const resolved=await supremeResolveTies(results,desk.ballots,context.round,deciders);
-            const pendingUids=resolved.filter(row=>!row.slot).map(row=>row.uid);
-            await db.runTransaction(async tx=>{
-                const {twist}=await readTwistResult(tx,context,reference);
-                if(twist.phase!=='closed'||!fauSameStateValue(twist.closedAt,state.closedAt))
-                    throw new Error('A votação mudou. Atualize o acompanhamento.');
-                if(twist.tiesPrepared)return;
-                const tieVersion=(Number(twist.tieVersion)||0)+1;
-                for(const uid of pendingUids){
-                    tx.set(supremePendingRef(uid,context.round),{pending:true,uid,round:context.round,tieVersion});
-                }
-                tx.update(reference,{tiesPrepared:true,deciders,tieVersion});
-            });
-        };
         const actions={
             btnSupremeOpen:async context=>{
                 const [snapshot,desk]=await Promise.all([reference.get(),supremeBallotDesk(context.round)]);
                 const phase=snapshot.data()?.phase||'submissions';
                 if(!['submissions','closed'].includes(phase))throw new Error('A votação já está aberta ou as Supremas foram confirmadas.');
                 if(desk.missingLooks.length)throw new Error('Entregas incompletas: '+desk.missingLooks.map(row=>row.ate).join(', '));
-                if(phase==='closed'&&!desk.pending.length)throw new Error('Todas as cédulas estão completas.');
+                if(phase==='closed'&&!desk.pending.length)throw new Error('A votação já foi encerrada para apuração.');
                 if(!productionConfirm(phase==='closed'?'Reabrir a votação e manter os votos anteriores?':'Abrir a votação secreta Old Supreme × Next Supreme para o elenco?'))return;
                 const auditRef=db.collection('auditoria_producao').doc();
                 await db.runTransaction(async tx=>{
                     const {twist}=await readTwistResult(tx,context,reference);
                     if((twist.phase||'submissions')!==phase)throw new Error('A votação mudou. Atualize o acompanhamento.');
-                    tx.set(reference,{phase:'voting',round:context.state.rodada,tiesPrepared:false,
+                    tx.set(reference,{phase:'voting',round:context.state.rodada,
                         openedBy:context.actor,openedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
                     writeResultAudit(tx,auditRef,context,phase==='closed'?'supreme_vote_reopened':'supreme_vote_open',{});
                 });
                 showToast('A Supreme Vote está aberta.');
             },
             btnSupremeClose:async context=>{
-                await supremeResults(await supremeBallotDesk(context.round));
-                if(!productionConfirm('Encerrar a Supreme Vote e preparar os desempates?'))return;
+                const desk=await supremeBallotDesk(context.round);
+                supremeResults(desk);
+                if(!productionConfirm('Encerrar a Supreme Vote e conferir o resultado por Designer?'))return;
                 const auditRef=db.collection('auditoria_producao').doc();
                 await db.runTransaction(async tx=>{
                     const {twist}=await readTwistResult(tx,context,reference);
                     if(twist.phase!=='voting')throw new Error('A votação já mudou. Atualize o acompanhamento.');
-                    tx.update(reference,{phase:'closed',tiesPrepared:false,closedBy:context.actor,closedAt:firebase.firestore.FieldValue.serverTimestamp()});
+                    tx.update(reference,{phase:'closed',closedBy:context.actor,closedAt:firebase.firestore.FieldValue.serverTimestamp()});
                     writeResultAudit(tx,auditRef,context,'supreme_vote_closed',{});
                 });
-                try{
-                    await prepareTies(context);
-                    showToast('Votação encerrada. Confira o resultado por Designer.');
-                }catch(error){
-                    throw new Error('Votação encerrada. Use Preparar desempates para continuar. '+error.message);
-                }
-            },
-            btnSupremePrepare:async context=>{
-                await prepareTies(context);
-                showToast('Desempates preparados.');
+                showToast('Votação encerrada. Confira o resultado por Designer.');
             },
             btnSupremeRunway:publishRunway,
             btnSupremePublish:async context=>{
                 const state=(await reference.get()).data();
-                if(state?.phase!=='closed'||!state.tiesPrepared)throw new Error('Encerre a votação e prepare os desempates antes de confirmar.');
-                const desk=await supremeBallotDesk(context.round);
-                const results=await supremeResolveTies(await supremeResults(desk),desk.ballots,context.round,state.deciders);
-                if(results.some(row=>!row.slot))throw new Error('Aguarde as escolhas de desempate no Workroom.');
-                if(!productionConfirm('Confirmar as Supremas vencedoras para avaliação do júri?'))return;
+                if(state?.phase!=='closed')throw new Error('Encerre a votação antes de confirmar.');
+                const results=supremeResults(await supremeBallotDesk(context.round));
+                if(!productionConfirm('Confirmar as Supremas vencedoras em sigilo até a abertura da Passarela?'))return;
                 const winners=results.map(({uid,slot,ate})=>({uid,slot,ate}));
                 const auditRef=db.collection('auditoria_producao').doc();
                 await db.runTransaction(async tx=>{
                     const {twist}=await readTwistResult(tx,context,reference);
                     if(twist.phase!=='closed'||!fauSameStateValue(twist,state))throw new Error('A Supreme Vote mudou. Confira o resultado novamente.');
-                    tx.update(reference,{phase:'selected',winners,publishedBy:context.actor,publishedAt:firebase.firestore.FieldValue.serverTimestamp()});
+                    tx.set(supremePrivateRef(context.round),{winners,confirmedBy:context.actor,confirmedAt:firebase.firestore.FieldValue.serverTimestamp()});
+                    tx.update(reference,{phase:'selected'});
                     writeResultAudit(tx,auditRef,context,'supreme_winners_selected',{results:results.map(({uid,slot,old,next,decidedBy})=>({uid,slot,old,next,decidedBy}))});
                 });
                 showToast('Supremas escolhidas.');
@@ -7502,6 +7397,11 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         renderView(`<section class="max-w-3xl mx-auto rounded-xl border border-fashion-gold/40 bg-fashion-950 p-4 space-y-4">
             <p class="text-xs tracking-widest text-fashion-gold">THE VOTING ROOM</p>
             <h2 class="font-cinzel text-xl text-white">Supreme Vote</h2>
+            <div class="space-y-1">
+                <h3 class="text-sm font-semibold text-fashion-gold">THE LAW OF SUCCESSION</h3>
+                <p class="text-sm text-gray-300">${supremeSuccessionRule}</p>
+                <blockquote class="text-sm italic text-gray-400">“When a new Supreme rises, the old one fades away.”</blockquote>
+            </div>
             <div id="supremeVotingBox" class="space-y-4"><p role="status" class="text-sm text-gray-300">Consultando a votação…</p></div>
         </section>`);
         const host=$('#supremeVotingBox');
@@ -9896,7 +9796,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         const twistDirectives={
           theme_traitors:['🏰 The Black Banquet','Ative o twist após as entregas; confira as facções e o Elimination Pool antes de revelar.',['btnActivateBanquet','btnPreviewBanquet','btnRevealBanquet']],
           theme_plaid_bay:['🤠 Resta Um','Inicie a corrente, acompanhe os salvamentos e só depois confirme o Bottom 3.',['btnRestaStart','btnRestaPreview','btnRestaPublish']],
-          theme_next_supreme:['👑 The Next Supreme','Acompanhe as entregas, votação e desempates.',['fauSupremeDesk']],
+          theme_next_supreme:['👑 The Next Supreme','Acompanhe as entregas, a votação e as Supremas vencedoras.',['fauSupremeDesk']],
           theme_tarantino:['🎞️ Tarantino','Use o dossiê First Kill / Last Stand e as regras específicas de dupla eliminação. Evite publicar o Bottom 3 padrão.',['btnApurarRanking']],
           theme_rest_in_style:['🕯️ Rest in Style','Confira o julgamento especial do funeral antes de confirmar a eliminação.',['btnRestActivate','btnRestJudge','btnRestVerdict','btnRestEliminate']]
         };
@@ -11056,8 +10956,12 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 if(reveal?.phase!=='exhibition'||Number(current.prazo)>now())throw new Error('A exposição Beauty ainda não está autorizada.');
               }
               if(openingRunway&&current.themeId==='theme_next_supreme'){
-                const reveal=(await tx.get(db.doc(`supreme_etapas/${round}`))).data();
-                if(reveal?.phase!=='selected')throw new Error('A seleção Supreme ainda não está autorizada.');
+                const revealRef=supremeRef(round);
+                const [publicSnap,privateSnap]=await Promise.all([tx.get(revealRef),tx.get(supremePrivateRef(round))]);
+                const reveal=publicSnap.data();
+                const winners=privateSnap.data()?.winners||reveal?.winners;
+                if(!supremeSelectedSlots({...reveal,winners}).size)throw new Error('A seleção Supreme ainda não está autorizada.');
+                tx.update(revealRef,{winners,publishedBy:actor,publishedAt:firebase.firestore.FieldValue.serverTimestamp()});
               }
               tx.update(roundStateRef,{liberado:openingRunway});
               writeResultAudit(tx,auditRef,context,'runway_visibility_changed',{visible:openingRunway});
