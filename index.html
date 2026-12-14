@@ -1881,7 +1881,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             if(!ballots.has(key)||Number(vote.t||0)>Number(ballots.get(key).t||0))ballots.set(key,vote);
         }
         const pending=eligible.map(voter=>({...voter,targets:eligible.filter(target=>target.uid!==voter.uid&&!ballots.has(JSON.stringify([voter.uid,target.uid])))})).filter(voter=>voter.targets.length);
-        return {eligible,ballots:[...ballots.values()],missingLooks,pending};
+        return {eligible,looks,ballots:[...ballots.values()],missingLooks,pending};
     };
     const supremeResults = desk => {
         if(desk.missingLooks.length)throw new Error('Faltam duas imagens de: '+desk.missingLooks.map(row=>row.ate).join(', '));
@@ -6865,24 +6865,6 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const week02=globalState.themeId==='w02_new_form';
             const original=button.innerHTML;
             button.disabled=true;button.textContent='PREPARANDO FOTOS…';
-            const copyCaption=async caption=>{
-                try{await navigator.clipboard.writeText(caption);return true;}
-                catch(e){const input=document.createElement('textarea');input.value=caption;input.style.position='fixed';input.style.opacity='0';document.body.appendChild(input);input.select();const ok=document.execCommand('copy');input.remove();return ok;}
-            };
-            const makeFile=async(url,suffix)=>{
-                const response=await fetch(url);
-                if(!response.ok)throw new Error('Não foi possível carregar uma das fotos.');
-                const blob=await response.blob();
-                const type=blob.type||'image/jpeg';
-                const ext=type.includes('png')?'png':type.includes('webp')?'webp':type.includes('gif')?'gif':'jpg';
-                const name=String(runwayName(look)).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9_-]/gi,'-');
-                return new File([blob],`FAU-${name}-${suffix}.${ext}`,{type});
-            };
-            const downloadFile=file=>{
-                const url=URL.createObjectURL(file),a=document.createElement('a');
-                a.href=url;a.download=file.name;document.body.appendChild(a);a.click();a.remove();
-                setTimeout(()=>URL.revokeObjectURL(url),60000);
-            };
             try{
                 if(supreme){
                     if(!supremeName)throw new Error('Identifique a imagem como Old Supreme ou Next Supreme antes de compartilhar.');
@@ -6890,7 +6872,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                     if(state?.phase==='selected'&&!supremeLookSelected(supremeSelectedSlots(state),look))
                         throw new Error('A seleção da Suprema já foi confirmada. Atualize a Passarela para compartilhar a vencedora.');
                 }
-                const newFile=await makeFile(look.url,week02?'02-Nova-Criacao':supremeName?supremeName.replace(' ','-'):'Look');
+                const newFile=await fauMakeSharePhoto(look.url,runwayName(look),week02?'02-Nova-Criacao':supremeName?supremeName.replace(' ','-'):'Look');
                 let files=[newFile];
                 let mutationLine='';
                 if(week02){
@@ -6910,7 +6892,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                     };
                     const mutationName=translations[mutationRaw]||mutation?.[0]||'Não localizada';
                     mutationLine=`*Mutação:* ${mutationName}\n\n`;
-                    files=[await makeFile(past.url,'01-Criacao-Original'),newFile];
+                    files=[await fauMakeSharePhoto(past.url,runwayName(look),'01-Criacao-Original'),newFile];
                 }
                 const beautyShare=globalState.themeId==='theme_beauty_eye';
                 const secondVision=beautyShare&&Number(look.slot)===2;
@@ -6937,7 +6919,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                     }catch(e){
                         if(e.name==='AbortError')return;
                         // Alguns aparelhos não aceitam texto junto com múltiplas fotos.
-                        await copyCaption(caption);
+                        await fauCopyShareCaption(caption);
                         try{
                             await navigator.share({files});
                             showToast('Fotos compartilhadas. Legenda copiada para colar no WhatsApp.');
@@ -6945,8 +6927,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                         }catch(second){if(second.name==='AbortError')return;}
                     }
                 }
-                await copyCaption(caption);
-                files.forEach(downloadFile);
+                await fauCopyShareCaption(caption);
+                files.forEach(fauDownloadSharePhoto);
                 showToast(files.length===1?'Foto baixada e legenda copiada. Envie a foto no WhatsApp.':'Fotos baixadas e legenda copiada. Selecione as duas no WhatsApp.');
             }catch(error){showError(error.message||'Não foi possível preparar o compartilhamento.');}
             finally{button.disabled=false;button.innerHTML=original;}
@@ -7263,13 +7245,71 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
       tx.set(ref,{action,details,round:context.round,actor:context.actor,actorName:context.actorName||'Produção',at:firebase.firestore.FieldValue.serverTimestamp()});
     };
 
+    const fauCopyShareCaption=async caption=>{
+        try{await navigator.clipboard.writeText(caption);return true;}
+        catch(error){
+            const input=document.createElement('textarea');
+            input.value=caption;
+            input.style.position='fixed';
+            input.style.opacity='0';
+            document.body.appendChild(input);
+            input.select();
+            try{return document.execCommand('copy');}
+            catch(error){return false;}
+            finally{input.remove();}
+        }
+    };
+    const fauMakeSharePhoto=async (url,designer,suffix)=>{
+        const response=await fetch(url);
+        if(!response.ok)throw new Error('Não foi possível carregar uma das fotos.');
+        const blob=await response.blob();
+        const type=blob.type||'image/jpeg';
+        const ext=type.includes('png')?'png':type.includes('webp')?'webp':type.includes('gif')?'gif':'jpg';
+        const name=String(designer).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9_-]/gi,'-');
+        return new File([blob],`FAU-${name}-${suffix}.${ext}`,{type});
+    };
+    const fauDownloadSharePhoto=file=>{
+        const url=URL.createObjectURL(file),link=document.createElement('a');
+        link.href=url;
+        link.download=file.name;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(()=>URL.revokeObjectURL(url),60000);
+    };
+
+    const shareSupremeWinner=async (winner,card)=>{
+        const supreme=fauSupremeSlots[winner.slot-1].toUpperCase();
+        const caption=`${winner.ate}\nThe Coven has chosen: ${supreme}`;
+        const file=await fauMakeSharePhoto(winner.url,winner.ate,supreme.replace(' ','-'));
+        const payload={files:[file],text:caption};
+        if(navigator.share&&navigator.canShare?.(payload)){
+            try{await navigator.share(payload);return;}
+            catch(error){if(error.name==='AbortError')return;}
+        }
+        const copied=await fauCopyShareCaption(caption);
+        fauDownloadSharePhoto(file);
+        if(copied){
+            showToast('Foto baixada e legenda copiada para o WhatsApp.');
+            return;
+        }
+        const field=card.querySelector('[data-supreme-caption]');
+        field.value=caption;
+        field.classList.remove('hidden');
+        field.focus();
+        field.select();
+        showToast('Foto baixada. Copie a legenda no card.');
+    };
+
     const mountSupremeDesk=(supremeDesk,publishRunway)=>{
         if(!supremeDesk||!isAdmin)return;
         const deskRound=String(globalState.rodada||'');
         const reference=supremeRef(deskRound);
         const phases={submissions:'Recebendo entregas',voting:'Votação aberta',closed:'Votação encerrada',selected:'Supremas confirmadas'};
         let busy=false;
+        const shareableResults=new Map();
         const showDesk=async()=>{
+            shareableResults.clear();
             const state=(await reference.get()).data()||{phase:'submissions'};
             const desk=await supremeBallotDesk(deskRound);
             const complete=!desk.missingLooks.length&&!desk.pending.length;
@@ -7287,6 +7327,11 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 }
             }
             if(!supremeDesk.isConnected||String(globalState.rodada)!==deskRound)return;
+            for(const row of results){
+                if(![1,2].includes(row.slot))continue;
+                const look=desk.looks.find(look=>look.uid===row.uid&&Number(look.slot)===row.slot&&look.url);
+                if(look)shareableResults.set(row.uid,{...row,url:look.url});
+            }
             let action=null;
             if(state.phase==='submissions')action={id:'btnSupremeOpen',text:'Abrir Supreme Vote',disabled:!!desk.missingLooks.length};
             if(state.phase==='voting')action={id:'btnSupremeClose',text:'Encerrar votação',disabled:!complete};
@@ -7307,9 +7352,16 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 ${missing.length?`<section class="space-y-1"><h5 class="text-sm font-semibold text-fashion-gold">Faltam entregar</h5><ul class="text-sm text-gray-300">${missing.map(row=>`<li>${esc(row.ate)}</li>`).join('')}</ul></section>`:''}
                 ${state.phase!=='submissions'&&desk.pending.length?`<section class="space-y-1"><h5 class="text-sm font-semibold text-fashion-gold">Votos pendentes</h5><ul class="text-sm text-gray-300">${desk.pending.map(row=>`<li>${esc(row.ate)} · ${row.targets.length} ${row.targets.length===1?'escolha pendente':'escolhas pendentes'}</li>`).join('')}</ul></section>`:''}
                 ${results.length?`<section class="space-y-2"><h5 class="text-sm font-semibold text-fashion-gold">Resultado por Designer</h5>
-                    ${results.map(row=>`<p class="border-b border-fashion-700 pb-2 text-sm break-words"><strong>${esc(row.ate)}</strong>
-                        ${Number.isInteger(row.old)&&Number.isInteger(row.next)?`<span class="block text-xs text-gray-300">Old ${row.old} × ${row.next} Next</span>`:''}
-                        <span class="block text-xs text-fashion-gold">${fauSupremeSlots[row.slot-1]}${row.decidedBy?` · ${esc(row.decidedBy)}`:''}</span></p>`).join('')}
+                    ${results.map(row=>`<article class="border-b border-fashion-700 pb-2 text-sm break-words">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div><strong>${esc(row.ate)}</strong>
+                                ${Number.isInteger(row.old)&&Number.isInteger(row.next)?`<span class="block text-xs text-gray-300">Old ${row.old} × ${row.next} Next</span>`:''}
+                                <span class="block text-xs text-fashion-gold">${fauSupremeSlots[row.slot-1]}${row.decidedBy?` · ${esc(row.decidedBy)}`:''}</span>
+                            </div>
+                            ${shareableResults.has(row.uid)?`<button type="button" data-share-supreme="${esc(row.uid)}" aria-label="Compartilhar Suprema vencedora de ${esc(row.ate)}" class="min-h-[44px] rounded border border-fashion-gold/50 px-3 py-2 text-xs font-semibold text-fashion-gold disabled:opacity-50">Compartilhar foto</button>`:''}
+                        </div>
+                        <textarea readonly rows="2" aria-label="Legenda para copiar" data-supreme-caption class="hidden mt-2 w-full rounded border border-fashion-700 bg-fashion-900 p-2 text-sm text-white"></textarea>
+                    </article>`).join('')}
                 </section>`:''}
                 ${state.phase==='selected'?`<p class="text-sm text-gray-300">${globalState.liberado?'A Passarela está publicada.':'Publique a Passarela para liberar as vencedoras aos participantes.'}</p>`:''}
                 <div class="flex flex-wrap gap-2">
@@ -7376,6 +7428,14 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         supremeDesk.onclick=safeExec(async event=>{
             const button=event.target.closest('button');
             if(!button||busy)return;
+            const uid=button.dataset.shareSupreme;
+            if(uid){
+                if(!isAdmin||String(globalState.rodada)!==deskRound||!shareableResults.has(uid))return;
+                button.disabled=true;
+                try{await shareSupremeWinner(shareableResults.get(uid),button.closest('article'));}
+                finally{button.disabled=false;}
+                return;
+            }
             busy=true;button.disabled=true;
             try{
                 const action=actions[button.id];
