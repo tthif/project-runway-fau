@@ -7003,7 +7003,9 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 const finaleAct=finale?.acts[Number(look.slot)-1];
                 const finaleLine=finaleAct?`${finale.actLabel(finaleAct)}\n\n`:'';
                 const supremeLine=supremeName?`${supremeName}\n\n`:'';
-                const caption=beautyShare?`*${runwayName(look)}*\n\n*${secondVision?'ANOTHER POINT OF VIEW':'MY VISION'}*\n\n_${look.titulo||'Nova criação'}_${secondVision?(sourceLook?`\n\nReleitura de _${sourceLook.titulo}_ — ${runwayName(sourceLook)}`:''):`\n\n${look.mem||''}`}`:`*${runwayName(look)}*\n\n${mutationLine}${envelope}${factionLine}${supremeLine}${finaleLine}${fauMariaCaption(look)}_${look.titulo||'Nova criação'}_\n\n${look.mem||''}`;
+                const lookDetails=supremeName===fauSupremeSlots[0]?supremeName:
+                    `${supremeLine}${finaleLine}${fauMariaCaption(look)}_${look.titulo||'Nova criação'}_\n\n${look.mem||''}`;
+                const caption=beautyShare?`*${runwayName(look)}*\n\n*${secondVision?'ANOTHER POINT OF VIEW':'MY VISION'}*\n\n_${look.titulo||'Nova criação'}_${secondVision?(sourceLook?`\n\nReleitura de _${sourceLook.titulo}_ — ${runwayName(sourceLook)}`:''):`\n\n${look.mem||''}`}`:`*${runwayName(look)}*\n\n${mutationLine}${envelope}${factionLine}${lookDetails}`;
                 if(navigator.share && navigator.canShare?.({files})){
                     try{
                         await navigator.share({files,text:caption});
