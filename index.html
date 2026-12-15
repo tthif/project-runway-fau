@@ -8559,6 +8559,13 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         ).join('');
     };
     const fauTop5IconRestrictedThemes=new Set(['theme_plaid_bay','theme_rest_in_style']);
+    const fauCanSetTop5=state=>!!state.rodada&&(!state.fase||state.fase==='normal')&&
+        !!state.themeId&&!fauIsFinale(state)&&!fauTop5IconRestrictedThemes.has(state.themeId)&&
+        !state.rankingLiberado&&!state.resultsEliminatedRound&&!state.berlinda?.length&&!fauHasRecordedPool(state);
+    const fauTop5ActiveProfile=snapshot=>{
+        const data=snapshot.data();
+        return data?.role==='estilista'&&!data.out&&!data.disabled;
+    };
     const fauIconTop5Blocked=(state,id)=>fauTop5IconRestrictedThemes.has(id)&&Array.isArray(state.proxOpcoes)&&
         state.proxOpcoes.some(option=>option.id===id&&option.blockedForTop5===true);
     const fauIconTop5BlockedLabel='Indisponível para o Ícone no Top 5';
@@ -8596,6 +8603,10 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                     </section>
                   </section>
                   <div class="fau-command-previews"><div class="fau-command-previews-heading"><strong>PRÉVIAS DA RODADA</strong><span>Somente ADM · Não altera a rodada</span></div><div class="fau-command-quick-grid"><button type="button" data-fau-preview="jury" class="fau-command-btn">Notas e ranking</button><button type="button" id="btnPreviewPool" class="fau-command-btn" ${globalState.fase==='top5'?'hidden':''}>Elimination Pool</button>${globalState.fase==='top5'?'<button type="button" data-fau-preview="top5" class="fau-command-btn">Prévia do Top 3</button>':''}<button type="button" data-fau-preview="cast" class="fau-command-btn">Ícone / Fora de Moda</button><button type="button" data-fau-preview="save" ${globalState.fase==='top5'?'hidden':''} class="fau-command-btn">Votação de salvação</button></div><div id="fauPreviewViewer" class="hidden mt-4 rounded-xl border border-fashion-gold/40 bg-fashion-950 p-4" aria-label="Visualizador de prévias"><div class="flex items-center justify-between gap-3 mb-3"><strong id="fauPreviewViewerTitle" class="text-fashion-gold text-sm">Prévia privada</strong><button type="button" id="fauClosePreview" class="fau-command-btn" aria-label="Fechar prévia">Fechar ✕</button></div><div id="fauPoolPreviewHome" class="hidden" aria-live="polite"></div><details id="fauPrivatePreview" hidden><summary>Prévia de apuração</summary><div id="fauPrivatePreviewContent" class="mt-3 text-xs text-gray-200 space-y-2" aria-live="polite">Carregando...</div><button type="button" id="fauPrivatePreviewRefresh" class="fau-command-btn mt-3">Atualizar prévia</button></details></div></div>
+                  ${fauCanSetTop5(globalState)?`<section id="fauActivateTop5Card" class="rounded-xl border border-fashion-gold/40 bg-fashion-950 p-4 space-y-2" hidden>
+                    <p class="text-sm text-gray-300">A rodada atual está no modo Padrão com cinco Designers ativos.</p>
+                    <button id="btnActivateTop5" type="button" class="fau-command-btn">Ativar semifinal Top 5</button>
+                  </section>`:''}
                   <section class="fau-extra-controls" aria-label="Ajustes e apresentação">
                   <div class="fau-command-control-panel" aria-label="Direção e publicação"><div class="fau-command-previews-heading"><strong>AJUSTES E APRESENTAÇÃO</strong><span>Ferramentas opcionais</span></div><div class="fau-command-quick-grid"><button type="button" data-fau-command="btnAdd15Min" class="fau-command-btn">+15 min no prazo</button><button type="button" data-fau-command="fauBroadcastLoad" class="fau-command-btn">Preparar críticas</button><button type="button" data-fau-command="btnLiveBroadcast" class="fau-command-btn">Tela de anúncio</button></div><p class="fau-command-footnote">Ações oficiais usam os controles existentes e suas confirmações. Confira a prévia antes de publicar.</p></div>
                   </section>
@@ -9683,6 +9694,35 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         });
         document.getElementById('fauSaveCritiqueCounts')?.addEventListener('click',safeExec(async()=>{const top=Number(document.getElementById('fauCritiqueTopCount')?.value),bottom=Number(document.getElementById('fauCritiqueBottomCount')?.value);if(!Number.isInteger(top)||!Number.isInteger(bottom)||top<0||bottom<0||top>30||bottom>30)throw new Error('Informe valores entre 0 e 30.');await db.doc('config/estado').update({critiqueTopCount:top,critiqueBottomCount:bottom});showToast('Vagas de críticas configuradas: os 2 BOTTOM estão incluídos no total inferior.');await fauCritiqueAdminMount();}));
         fauCritiqueAdminMount();
+        const top5Activation=$('#btnActivateTop5');
+        if(top5Activation)top5Activation.onclick=safeExec(async()=>{
+            const context=resultContext();
+            if(!fauCanSetTop5(context.state))throw new Error('A rodada atual já avançou ou não permite ativar o Top 5.');
+            if(!productionConfirm('Ativar a semifinal Top 5 nesta rodada e preservar as entregas e notas já registradas?'))return;
+            top5Activation.disabled=true;
+            try{
+                const roster=(await db.collection('perfis').where('role','==','estilista').get()).docs.filter(fauTop5ActiveProfile);
+                if(roster.length!==5)throw new Error('A semifinal exige exatamente cinco Designers ativos.');
+                const auditRef=db.collection('auditoria_producao').doc();
+                await db.runTransaction(async tx=>{
+                    const state=await readResultState(tx,context);
+                    const [history,publicHistory,...profiles]=await Promise.all([
+                        tx.get(context.history),tx.get(context.publicHistory),...roster.map(doc=>tx.get(doc.ref))
+                    ]);
+                    const official=history.data(),published=publicHistory.data();
+                    if(!isAdmin||state.themeId!==context.state.themeId||!fauCanSetTop5(state)||
+                        official?.published||published?.rows?.length||fauHasRecordedPool(state,published)||
+                        roundVoteExitIds(published||{}).length||!profiles.every(fauTop5ActiveProfile)){
+                        throw new Error('A rodada, o elenco ou a apuração mudou. Confira o estado antes de ativar o Top 5.');
+                    }
+                    tx.update(roundStateRef,{fase:'top5',resultsInputVersion:(Number(state.resultsInputVersion)||0)+1});
+                    writeResultAudit(tx,auditRef,context,'top5_mode_activated',{previousPhase:state.fase||'normal'});
+                });
+                showToast('Semifinal Top 5 ativada. A prévia do Top 3 está disponível.');
+            }finally{
+                top5Activation.disabled=false;
+            }
+        });
         const refreshFauStatus = async () => {
           if(!isAdmin||!fauStatusEl||fauStatusBusy)return;
           if(!globalState.rodada){fauStatusEl.innerHTML='<p class="text-sm text-gray-400">Aguardando o início da primeira rodada.</p>';return;}
@@ -9696,6 +9736,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
               db.collection('votos').where('rodada','==',round).get()
             ]);
             if(!fauStatusEl.isConnected||globalState.rodada!==round)return;
+            const top5Card=$('#fauActivateTop5Card');
+            if(top5Card)top5Card.hidden=!fauCanSetTop5(globalState)||profiles.docs.filter(fauTop5ActiveProfile).length!==5;
             const cast=profiles.docs.filter(d=>d.data().role==='estilista'&&!d.data().out&&!d.data().disabled&&!d.data().eliminado&&d.data().ativo!==false&&String(d.data().status||'').toUpperCase()!=='OUT');
             const jurors=profiles.docs.filter(d=>d.data().role==='jurado'&&!d.data().disabled);
             const castIds=new Set(cast.map(d=>d.id));
