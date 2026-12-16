@@ -326,19 +326,25 @@ export function finaleWorkroomDraft(round, uid) {
   };
 }
 
-export async function submitFinaleCollection({ db, round, uid, ate, currentUid, rows, compressPhoto, editedAt, now = Date.now }) {
+export async function prepareFinaleCollection(rows, compressPhoto) {
   if (rows.length !== acts.length || rows.some(({ title, concept, file, previous }) =>
     !title.trim() || title.length > 150 || !concept.trim() || concept.length > 500 || !(file || previous?.url))) {
     throw new Error('Complete a foto, o título e o conceito dos quatro atos.');
   }
-
-  const payload = [];
+  const prepared = [];
   for (const [index, { title, concept, file, previous }] of rows.entries()) {
-    const slot = acts[index].slot;
-    const id = previous?.id || `${round}_${uid}_${slot - 1}`;
     const url = file ? await compressPhoto(file) : previous.url;
-    payload.push({ slot, id, previous, ref: db.doc(`looks/${id}`), fields: { titulo: title.trim(), mem: concept.trim(), url } });
+    prepared.push({ slot: acts[index].slot, previous, fields: { titulo: title.trim(), mem: concept.trim(), url } });
   }
+  return prepared;
+}
+
+export async function submitFinaleCollection({ db, round, uid, ate, currentUid, rows, compressPhoto, editedAt, now = Date.now }) {
+  const prepared = await prepareFinaleCollection(rows, compressPhoto);
+  const payload = prepared.map(row => {
+    const id = row.previous?.id || `${round}_${uid}_${row.slot - 1}`;
+    return { ...row, id, ref: db.doc(`looks/${id}`) };
+  });
 
   return db.runTransaction(async tx => {
     const [episode, profile, ...saved] = await Promise.all([
