@@ -3544,8 +3544,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         root.className='space-y-4';
         root.innerHTML=`
             <p class="text-xs tracking-widest text-fashion-gold">THE FOUR ACTS OF A LEGEND</p>
-            <h3 class="font-cinzel text-2xl text-white">Sua coleção</h3>
-            <p class="text-sm text-gray-300">Preencha os atos na ordem que preferir e envie os quatro juntos.</p>
+            <h3 data-finale-heading class="font-cinzel text-2xl text-white">Sua coleção</h3>
+            <p data-finale-instructions class="text-sm text-gray-300"></p>
             ${duplicate?'<p role="status" class="text-sm text-amber-200">Há atos duplicados ou fora da sequência na entrega anterior. Peça à Direção para conferir os registros.</p>':''}
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 ${finale.acts.map(({number,title,slot},i)=>`<fieldset data-finale-act="${slot}" class="min-w-0 rounded-xl border border-fashion-gold/40 bg-fashion-900 p-4 space-y-3">
@@ -3569,7 +3569,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         const controls=[...root.querySelectorAll('[data-finale-act]')];
         const button=root.querySelector('[data-finale-submit]');
         const status=root.querySelector('[data-finale-draft]');
-        let busy=false,submitted=false,pendingSaves=0;
+        let busy=false,pendingSaves=0;
         const failedFields=new Set();
         const deadlineOpen=()=>preview||(
             currentUser?.uid===uid&&String(globalState.rodada)===String(round)&&fauIsFinale(globalState)&&Number(globalState.prazo)>now()
@@ -3579,12 +3579,19 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         const refresh=()=>{
             const complete=entries.filter(valid).length;
             const closed=!deadlineOpen();
-            controls.forEach(control=>{control.disabled=busy||closed||submitted;});
-            button.disabled=busy||closed||submitted||duplicate||complete!==finale.acts.length;
+            const editing=entries.every(entry=>entry.previous?.url);
+            const changed=entries.some(entry=>entry.file||entry.title.trim()!==entry.previous?.titulo||entry.concept.trim()!==entry.previous?.mem);
+            controls.forEach(control=>{control.disabled=busy||closed;});
+            button.disabled=busy||closed||duplicate||complete!==finale.acts.length||(editing&&!changed);
+            button.textContent=busy?'Salvando…':editing?'Salvar alterações':'Enviar coleção';
+            root.querySelector('[data-finale-heading]').textContent=editing?'Coleção entregue':'Sua coleção';
+            root.querySelector('[data-finale-instructions]').textContent=editing
+                ?(closed?'Confira os quatro atos enviados.':'Edite a foto, o título ou o conceito de qualquer ato até o fim do prazo.')
+                :'Preencha os atos na ordem que preferir e envie os quatro juntos.';
             root.querySelector('[data-finale-progress]').textContent=closed?'Prazo de entrega encerrado.':`${complete} de ${finale.acts.length} atos completos.`;
         };
         const renderDraftStatus=()=>{
-            if(busy||submitted)return;
+            if(busy)return;
             status.textContent=failedFields.size||draftReadFailed?'O navegador não conseguiu salvar todo o rascunho. Mantenha esta página aberta até enviar.':
                 pendingSaves?'Salvando rascunho…':'O rascunho é salvo neste navegador.';
         };
@@ -3641,29 +3648,33 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         }));
         button.onclick=safeExec(async()=>{
             if(button.disabled)return;
+            const editing=entries.every(entry=>entry.previous?.url);
             busy=true;
             refresh();
-            status.textContent='Enviando os quatro atos…';
+            status.textContent=editing?'Salvando alterações…':'Enviando os quatro atos…';
             try{
-                let lookId;
+                let savedLooks, createdLookId;
                 if(preview){
                     const prepared=await finale.prepareFinaleCollection(entries,compressImageToBase64);
-                    fauTestLabState.finaleLooks=prepared.map(({slot,fields})=>({slot,...fields}));
+                    savedLooks=prepared.map(({slot,fields})=>({slot,...fields}));
+                    fauTestLabState.finaleLooks=savedLooks;
                 }else{
-                    lookId=await finale.submitFinaleCollection({
+                    ({looks:savedLooks,createdLookId}=await finale.submitFinaleCollection({
                         db,round,uid,ate,rows:entries,currentUid:()=>auth.currentUser?.uid,
                         compressPhoto:compressImageToBase64,editedAt:()=>firebase.firestore.FieldValue.serverTimestamp()
-                    });
+                    }));
                 }
-                submitted=true;
-                status.textContent='Coleção enviada.';
                 await draft.clear(entries.map(entry=>entry.edits)).catch(()=>{});
-                if(lookId)void requestWorkroomCounterRefresh(String(round),lookId);
-                showToast('Coleção enviada com os quatro atos.');
-                if(root.isConnected){
-                    if(preview)VIEWS.testlab();
-                    else navigate('work');
-                }
+                entries.forEach((entry,index)=>{
+                    const look=savedLooks[index];
+                    Object.assign(entry,{previous:look,title:look.titulo,concept:look.mem,file:null,edits:{}});
+                    renderPhoto(index);
+                });
+                if(createdLookId)void requestWorkroomCounterRefresh(String(round),createdLookId);
+                const confirmation=editing?'Alterações salvas.':'Coleção enviada com os quatro atos.';
+                status.textContent=confirmation;
+                showToast(confirmation);
+                if(preview&&root.isConnected)VIEWS.testlab();
             }catch(error){
                 if(error.code==='permission-denied'){
                     const message='O servidor recusou a entrega. Confira se o prazo está aberto e recarregue a Workroom. Seu rascunho fica neste navegador.';

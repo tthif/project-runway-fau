@@ -109,3 +109,21 @@ test('um recibo criado após a consulta impede sobrescrever a coleção concorre
   assert.equal(records.get(`looks/${id}`).titulo, 'Coleção mais recente');
   assert.equal([...records.keys()].filter(path => path.startsWith('looks/')).length, 1);
 });
+
+test('a coleção entregue pode ser editada no mesmo fluxo sem criar novos recibos', async () => {
+  const { config, records } = fixture();
+  const original = await submitFinaleCollection(config);
+  const before = new Map(records);
+  config.rows = original.looks.map(look => ({ previous: look, title: look.titulo, concept: look.mem, file: null }));
+  config.rows[1].title = 'Título revisado';
+  config.rows[1].file = 'substituição';
+
+  const result = await submitFinaleCollection(config);
+  assert.equal(result.createdLookId, null);
+  assert.equal(result.looks[1].id, original.looks[1].id);
+  assert.equal(result.looks[1].url, 'photo-substituição');
+  assert.deepEqual([...records.keys()], [...before.keys()]);
+  assert.deepEqual([...records.keys()].filter(key => records.get(key) !== before.get(key)), [
+    `looks/${original.looks[1].id}`,
+  ]);
+});

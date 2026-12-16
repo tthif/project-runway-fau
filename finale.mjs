@@ -383,6 +383,9 @@ export async function submitFinaleCollection({ db, round, uid, ate, currentUid, 
         tx.set(db.doc(`envios/${id}`), { rodada: round, uid });
       }
     }
-    return payload.find(row=>!row.previous)?.id||null;
+    return {
+      createdLookId: payload.find(row => !row.previous)?.id || null,
+      looks: payload.map(({ id, slot, fields }) => ({ id, slot, ...fields })),
+    };
   });
 }
