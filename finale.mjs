@@ -277,3 +277,99 @@ export function finaleCategoryBattle(report, perspective = 'overall') {
   }));
   return {perspective, categories, scoreboard, hasRanking:!!denominators[perspective]};
 }
+
+let workroomDraftDatabase;
+export function finaleWorkroomDraft(round, uid) {
+  workroomDraftDatabase ??= new Promise((resolve, reject) => {
+    const request = indexedDB.open('fau-finale-workroom', 1);
+    request.onupgradeneeded = () => request.result.createObjectStore('drafts');
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+
+  const key = (slot, field) => [uid, String(round), slot, field];
+  const fields = ['title', 'concept', 'file'];
+  const transact = async (mode, run) => {
+    const database = await workroomDraftDatabase;
+    return new Promise((resolve, reject) => {
+      const transaction = database.transaction('drafts', mode);
+      const result = run(transaction.objectStore('drafts'));
+      transaction.oncomplete = () => resolve(result?.());
+      transaction.onabort = () => reject(transaction.error);
+    });
+  };
+
+  return {
+    async load() {
+      return transact('readonly', store => {
+        const entries = acts.map(({ slot }) => fields.map(field => [field, store.get(key(slot, field))]));
+        return () => entries.map(row => Object.fromEntries(row.map(([field, request]) => [field, request.result])));
+      });
+    },
+    async save(slot, field, entry) {
+      return transact('readwrite', store => {
+        store.put(entry, key(slot, field));
+      });
+    },
+    async clear(entries) {
+      return transact('readwrite', store => {
+        entries.forEach((row, index) => fields.forEach(field => {
+          if (!row[field]) return;
+          const id = key(acts[index].slot, field);
+          const request = store.get(id);
+          request.onsuccess = () => {
+            if (request.result?.revision === row[field].revision) store.delete(id);
+          };
+        }));
+      });
+    },
+  };
+}
+
+export async function submitFinaleCollection({ db, round, uid, ate, currentUid, rows, compressPhoto, editedAt, now = Date.now }) {
+  if (rows.length !== acts.length || rows.some(({ title, concept, file, previous }) =>
+    !title.trim() || title.length > 150 || !concept.trim() || concept.length > 500 || !(file || previous?.url))) {
+    throw new Error('Complete a foto, o título e o conceito dos quatro atos.');
+  }
+
+  const payload = [];
+  for (const [index, { title, concept, file, previous }] of rows.entries()) {
+    const slot = acts[index].slot;
+    const id = previous?.id || `${round}_${uid}_${slot - 1}`;
+    const url = file ? await compressPhoto(file) : previous.url;
+    payload.push({ slot, id, previous, ref: db.doc(`looks/${id}`), fields: { titulo: title.trim(), mem: concept.trim(), url } });
+  }
+
+  return db.runTransaction(async tx => {
+    const [episode, profile, ...saved] = await Promise.all([
+      tx.get(db.doc('config/estado')), tx.get(db.doc(`perfis/${uid}`)), ...payload.map(row => tx.get(row.ref)),
+    ]);
+    const state = episode.data(), designer = profile.data();
+    if (currentUid() !== uid || state?.themeId !== 'w_finale' || String(state.rodada) !== String(round) ||
+        !Array.isArray(state.finalistUids) || !state.finalistUids.includes(uid) ||
+        designer?.role !== 'estilista' || designer.disabled || designer.out) {
+      throw new Error('A sessão ou a rodada mudou. Confira o Workroom.');
+    }
+    if (!(Number(state.prazo) > now())) throw new Error('O prazo de entrega foi encerrado.');
+    for (const [index, row] of payload.entries()) {
+      const stored = saved[index].data(), previous = row.previous;
+      const changed = previous
+        ? !stored || stored.uid !== uid || String(stored.rodada) !== String(round) ||
+          Number(stored.slot) !== row.slot || ['titulo', 'mem', 'url'].some(field => stored[field] !== previous[field])
+        : saved[index].exists;
+      if (changed) {
+        throw new Error('A coleção mudou em outra sessão. Recarregue o Workroom para conferir antes de enviar.');
+      }
+    }
+    for (const { slot, id, previous, ref, fields } of payload) {
+      if (previous) {
+        if (Object.entries(fields).some(([field, value]) => previous[field] !== value))
+          tx.update(ref, { ...fields, editedAt: editedAt() });
+      } else {
+        tx.set(ref, { uid, ate, rodada: round, themeId: 'w_finale', slot, ...fields, t: now() });
+        tx.set(db.doc(`envios/${id}`), { rodada: round, uid });
+      }
+    }
+    return payload.find(row=>!row.previous)?.id||null;
+  });
+}
