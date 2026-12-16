@@ -1302,6 +1302,14 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
 
     // Critérios Oficiais da Fashion, Art & Uniqueness (Duas Notas: Direção Criativa e Runway)
     const fauIsFinale=state=>state.themeId==='w_finale';
+    const fauHasFinalists=ids=>Array.isArray(ids)&&ids.length===3&&new Set(ids).size===3&&ids.every(uid=>typeof uid==='string'&&uid.length);
+    const fauLegacySemifinal=state=>state.themeId==='theme_next_supreme'&&state.fase==='final'&&fauHasFinalists(state.finalistUids);
+    const fauIsSemifinal=state=>!fauIsFinale(state)&&(state.fase==='top5'||fauLegacySemifinal(state));
+    const fauSemifinalComplete=state=>!!state.rodada&&fauIsSemifinal(state)&&
+        (state.semifinalCompletedRound===String(state.rodada)||fauLegacySemifinal(state));
+    const fauSemifinalMessage=state=>fauHasFinalists(state.finalistUids)
+        ? 'Os três finalistas estão definidos. A Grande Final abre em um novo episódio.'
+        : 'A semifinal foi encerrada.';
     let fauFinaleModule;
     const loadFinale=()=>fauFinaleModule??=import('./finale.mjs');
     const CRITERIOS = [
@@ -1700,6 +1708,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         const current=String(round)===String(globalState.rodada)?globalState:null;
         const themeId=fauRoundThemeId(round,metadata);
         const title=SEASON_THEMES[themeId]?.title;
+        if(themeId==='w_finale')return 'GRAND FINALE — '+title;
         const week=fauArchiveWeekNumber(round,metadata||current);
         return [week!==null?`WEEK ${String(week).padStart(2,'0')}`:null,title].filter(Boolean).join(' — ')||'Rodada sem título';
     };
@@ -2051,7 +2060,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
     };
     const fauSalvationPoolReady=(theme,pool)=>Array.isArray(pool)&&pool.every(row=>row?.uid)&&new Set(pool.map(row=>row.uid)).size===pool.length&&
         (theme==='theme_tarantino'?pool.length===2:pool.length===3||(theme==='theme_traitors'&&pool.length===2));
-    const isCastBallotOpen = state => !fauIsFinale(state) && !!state.rodada && !!state.liberado && !(Array.isArray(state.berlinda) && state.berlinda.length);
+    const isCastBallotOpen = state => !fauIsFinale(state) && !fauSemifinalComplete(state) && !!state.rodada && !!state.liberado && !(Array.isArray(state.berlinda) && state.berlinda.length);
     const isCastBallotTypeOpen = (state, type) => isCastBallotOpen(state) && state.castVoteLocks?.[String(state.rodada)]?.[type] !== true;
     const hasMaisonIdentity = () => !!(currentUser?.ate && currentUser.ate !== 'Público' && currentUser.ate.trim());
     const isCastVoter = () => currentUser?.role === 'estilista' && !currentUser.out && !currentUser.disabled && hasMaisonIdentity();
@@ -2095,11 +2104,12 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
       {id:'results',title:'06 · The Results Show',icon:'🏆',desc:'Revise os cálculos e conduza as revelações oficiais.'},
       {id:'next',title:'07 · Next Challenge',icon:'👑',desc:'Abra The Icon’s Choice e prepare a próxima rodada.'}
     ];
-    const currentFlowStage = () => globalState.workflowStage || (!globalState.rodada ? 'preparation' : (globalState.prazo && now()<globalState.prazo ? 'creation' : 'judging'));
+    const currentFlowStage = () => fauSemifinalComplete(globalState)?'results':globalState.workflowStage || (!globalState.rodada ? 'preparation' : (globalState.prazo && now()<globalState.prazo ? 'creation' : 'judging'));
     const stageIndex = id => FLOW_STAGES.findIndex(x=>x.id===id);
     const stageAtLeast = id => stageIndex(currentFlowStage()) >= stageIndex(id);
     const flowHint = role => {
       const stage=FLOW_STAGES.find(x=>x.id===currentFlowStage())||FLOW_STAGES[0];
+      if(fauSemifinalComplete(globalState))return {stage:{...stage,title:'Semifinal finalizada'},tip:fauSemifinalMessage(globalState)};
       const roleTips={estilista:{preparation:'Defina seu Designer, a assinatura criativa que você levará à passarela, e aguarde a estreia.',creation:'Confira o desafio e envie sua criação antes do prazo.',runway:'Acompanhe a passarela quando for liberada.',judging:'A bancada está avaliando as criações.',voting:'Entre na cabine somente se a votação estiver aberta.',results:'Aguarde as revelações oficiais da produção.',next:'A próxima escolha pode estar nas mãos do Ícone da Moda.'},jurado:{preparation:'Aguarde a estreia da temporada.',creation:'Conheça o desafio; as avaliações ainda não começaram.',runway:'Observe as criações e seus Creative Dossiers.',judging:'Entre na bancada e registre suas notas.',voting:'Os estilistas votam em segredo. Sua avaliação continua independente.',results:'Acompanhe os resultados oficialmente revelados.',next:'Aguarde o anúncio do próximo desafio.'},plateia:{preparation:'A passarela ainda não estreou.',creation:'Os Designers estão trabalhando nos bastidores.',runway:'Acompanhe o desfile assim que for liberado.',judging:'Os jurados estão deliberando.',voting:'A votação é exclusiva dos estilistas.',results:'Acompanhe as revelações autorizadas.',next:'As pistas do próximo desafio aguardam a escolha.'}};
       return {stage,tip:(roleTips[role]||roleTips.plateia)[stage.id]};
     };
@@ -2125,8 +2135,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
     const workroomRoundLooks = round => fauRoundQuery('looks',round);
     const workroomRequiredLooks = (state, beautyReleased) => state.themeId === 'theme_beauty_eye'
         ? (beautyReleased ? 2 : 1)
-        : (state.fase === 'final' ? 4 : Number(state.numSubmissoes) || 1);
-    const workroomCounterSubmissionsOpen = () => !!globalState.rodada && Number(globalState.prazo) > now();
+        : (fauIsFinale(state) ? 4 : Number(state.numSubmissoes) || 1);
+    const workroomCounterSubmissionsOpen = () => !!globalState.rodada && !fauSemifinalComplete(globalState) && Number(globalState.prazo) > now();
     const requestWorkroomCounterRefresh = async (round, lookId) => {
         const host = location.hostname.match(/^project-runway-fau(\.[a-z0-9-]+\.workers\.dev)$/);
         const user = auth.currentUser;
@@ -2700,12 +2710,12 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         const g = globalState || {};
         const configured = !!(g.rodada && g.themeId);
         const deadline = Number(g.prazo) || 0;
-        const submissionsOpen = configured && deadline > now();
+        const submissionsOpen = configured && !fauSemifinalComplete(g) && deadline > now();
         const runwayOpen = configured && !!g.liberado;
-        const ballotOpen = configured && runwayOpen && !(Array.isArray(g.berlinda) && g.berlinda.length > 0);
+        const ballotOpen = configured && isCastBallotOpen(g);
         const rankingVisible = configured && !!g.rankingLiberado;
-        const phase = !configured ? 'preseason' : rankingVisible && !submissionsOpen && !ballotOpen ? 'intermission' : submissionsOpen ? 'workroom' : !runwayOpen ? 'backstage' : ballotOpen ? 'voting' : rankingVisible ? 'results' : 'runway';
-        const labels = {preseason:'PRÉ-ESTREIA',workroom:'THE WORKROOM',backstage:'BACKSTAGE · AGUARDANDO ESTREIA',runway:'THE RUNWAY',voting:'THE VOTING ROOM',results:'THE RESULTS SHOW',intermission:'BETWEEN THE RUNWAYS'};
+        const phase = !configured ? 'preseason' : fauSemifinalComplete(g)?'semifinalComplete':rankingVisible && !submissionsOpen && !ballotOpen ? 'intermission' : submissionsOpen ? 'workroom' : !runwayOpen ? 'backstage' : ballotOpen ? 'voting' : rankingVisible ? 'results' : 'runway';
+        const labels = {preseason:'PRÉ-ESTREIA',workroom:'THE WORKROOM',backstage:'BACKSTAGE · AGUARDANDO ESTREIA',runway:'THE RUNWAY',voting:'THE VOTING ROOM',results:'THE RESULTS SHOW',semifinalComplete:'SEMIFINAL FINALIZADA',intermission:'BETWEEN THE RUNWAYS'};
         return {configured,deadline,submissionsOpen,runwayOpen,ballotOpen,rankingVisible,phase,label:labels[phase]};
     };
     const getAvailableTabs = () => {
@@ -3085,7 +3095,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             if(flow.runwayOpen) choices.push(['runway','ACOMPANHAR O DESFILE','Veja a passarela publicada e acompanhe a apresentação.']);
             if(poolOpen) choices.push(['direcao','ACOMPANHAR O ELIMINATION POOL','Acompanhe a votação de salvação e conduza a próxima etapa.']);
             else if(castVotingOpen) choices.push(['direcao','ACOMPANHAR A VOTAÇÃO','Monitore a votação secreta no Control Room.']);
-            choices.push(['direcao','ABRIR THE CONTROL ROOM','Gerencie as etapas da competição e as decisões da produção.']);
+            if(fauSemifinalComplete(globalState))choices.unshift(['direcao','ACOMPANHAR A TRANSIÇÃO','Confira o resultado da semifinal e a abertura da Grande Final.']);
+            else choices.push(['direcao','ABRIR THE CONTROL ROOM','Gerencie as etapas da competição e as decisões da produção.']);
         } else if(role==='estilista') {
             if(!hasMaisonIdentity()) choices.push(['meu_perfil','COMPLETE SEU PERFIL','Defina seu nome de Designer e manifesto.']);
             else if(currentUser.out) {
@@ -3097,7 +3108,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 else if(poolOpen && isInPool) choices.push(['tribunal','ACOMPANHAR A VOTAÇÃO','Você está no Elimination Pool e não pode votar na própria salvação.']);
                 else if(castVotingOpen) choices.push(['tribunal','REGISTRAR SEUS VOTOS','Entre na Voting Room e participe da votação secreta.']);
                 if(flow.runwayOpen) choices.push(['runway','ASSISTIR AO DESFILE','Veja as criações publicadas e seus conceitos.']);
-                if(!flow.submissionsOpen && !flow.runwayOpen) choices.push(['work','ACOMPANHAR O WORKROOM','As entregas encerraram. Aguarde a abertura oficial da passarela.']);
+                if(!fauSemifinalComplete(globalState)&&!flow.submissionsOpen && !flow.runwayOpen) choices.push(['work','ACOMPANHAR O WORKROOM','As entregas encerraram. Aguarde a abertura oficial da passarela.']);
             }
         } else if(role==='jurado') {
             if(flow.runwayOpen) choices.push(['bancada','AVALIAR AS CRIAÇÕES','Entre no Judges’ Panel para registrar notas e críticas quando a avaliação estiver liberada.']);
@@ -3117,8 +3128,11 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         // A próxima ação vem antes do comunicado longo, sobretudo no celular.
         const hubRoot=document.querySelector('.fau-season-hub');
         if(hubRoot){const hero=hubRoot.querySelector('.fau-hub-hero');const action=hero?.nextElementSibling;if(hero){hero.dataset.theme=globalState.themeId||'';hero.insertAdjacentHTML('afterbegin','<p class="fau-editorial-kicker">THE SEASON HUB · NOW ON FAU</p>');}
-          const phase=poolOpen?'Elimination Pool aberto':flow.rankingVisible?'Resultados publicados':flow.submissionsOpen?'Entregas abertas':flow.runwayOpen?'Passarela disponível':'Aguardando a produção';
-          const panel=document.createElement('section');panel.className='fau-hub-editorial';panel.innerHTML=`<p class="fau-editorial-kicker">WHAT’S HAPPENING</p><h3>${esc(phase)}</h3>${flow.submissionsOpen&&deadline?`<p>Prazo · ${esc(deadline)}</p>`:''}<div class="fau-hub-progress" aria-live="polite"></div><div class="fau-hub-recap" aria-live="polite"></div>`;
+          const phase=fauSemifinalComplete(globalState)?'Semifinal finalizada':poolOpen?'Elimination Pool aberto':flow.rankingVisible?'Resultados publicados':flow.submissionsOpen?(fauIsFinale(globalState)?'Entregas da Grande Final abertas':'Entregas abertas'):flow.runwayOpen?'Passarela disponível':'Aguardando a produção';
+          const panel=document.createElement('section');panel.className='fau-hub-editorial';panel.innerHTML=`<p class="fau-editorial-kicker">WHAT’S HAPPENING</p><h3>${esc(phase)}</h3>${flow.submissionsOpen&&deadline?`<p>Prazo · ${esc(deadline)}</p>`:''}
+          ${fauSemifinalComplete(globalState)?`<p>${esc(fauSemifinalMessage(globalState))}</p>`:''}
+          ${fauIsFinale(globalState)&&globalState.semifinalCompletedRound?`<p>${esc(fauRoundDisplayName(globalState.semifinalCompletedRound))} · Semifinal finalizada</p>`:''}
+          <div class="fau-hub-progress" aria-live="polite"></div><div class="fau-hub-recap" aria-live="polite"></div>`;
           hubRoot.insertBefore(panel,action?.nextSibling||null);
           (async()=>{const [cast,history]=await Promise.allSettled([db.collection('perfis').where('role','==','estilista').get(),db.collection('ranking_historico_publico').get()]);if(!panel.isConnected)return;
           if(cast.status==='fulfilled'){const people=cast.value.docs.map(d=>({uid:d.id,...d.data()}));const active=people.filter(p=>!p.out&&!p.disabled).length;const out=people.filter(p=>p.out).length;const total=active+out;panel.querySelector('.fau-hub-progress').innerHTML=`<p class="fau-editorial-kicker">THE ROAD TO THE FINALE</p><div class="fau-hub-numbers"><div><strong>${total}</strong><span>Elenco registrado</span></div><div><strong>${active}</strong><span>Na disputa</span></div><div><strong>${out}</strong><span>Fora</span></div></div><div class="fau-hub-track"><i style="width:${total?100*out/total:0}%"></i></div>`;}
@@ -3646,7 +3660,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 const fill=document.getElementById('fauAdminClockProgress');
                 const remaining=deadline&&!Number.isNaN(deadline.getTime())?deadline.getTime()-Date.now():null;
                 let phase,label,direction;
-                if(remaining===null){phase='unset';label='AGUARDANDO PRAZO OFICIAL';direction='O prazo será definido pela produção.';el.textContent='--:--:--';}
+                if(fauSemifinalComplete(globalState)){phase='closed';label='SEMIFINAL FINALIZADA';direction=fauSemifinalMessage(globalState);el.textContent='00:00:00';}
+                else if(remaining===null){phase='unset';label='AGUARDANDO PRAZO OFICIAL';direction='O prazo será definido pela produção.';el.textContent='--:--:--';}
                 else if(remaining<=0){phase='closed';label='TIME IS UP · WORKROOM CLOSED';direction='Hands off. It’s runway time.';el.textContent='00:00:00';}
                 else {
                     const sec=Math.ceil(remaining/1000),h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),ss=sec%60;
@@ -3694,7 +3709,9 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                     byUid.get(uid).push(look);
                 }
                 const required=workroomRequiredLooks(globalState,studioBeautyPhase!=='first');
-                const eligible=designers.filter(d=>!d.disabled&&!d.out&&!d.eliminado&&d.ativo!==false&&String(d.status||'').toUpperCase()!=='OUT');
+                const eligible=fauSemifinalComplete(globalState)
+                    ? designers.filter(d=>byUid.has(d.uid))
+                    : designers.filter(d=>!d.disabled&&!d.out&&!d.eliminado&&d.ativo!==false&&String(d.status||'').toUpperCase()!=='OUT');
                 const completed=eligible.filter(d=>(byUid.get(d.uid)||[]).length>=required).length;
                 const pct=eligible.length?Math.round(completed/eligible.length*100):0;
                 counter.innerHTML=`<div class="fau-studio-progress"><div><small>STATUS DAS ENTREGAS</small><h3>${completed} <span>/ ${eligible.length} Designers</span></h3></div><strong>${pct}%</strong></div><div class="fau-studio-bar"><div style="width:${pct}%"></div></div><div class="fau-studio-stats"><span>${completed} concluídos</span><span>${eligible.length-completed} pendentes</span><span>${eligible.reduce((n,d)=>n+(byUid.get(d.uid)||[]).length,0)} ${eligible.reduce((n,d)=>n+(byUid.get(d.uid)||[]).length,0)===1?'look recebido':'looks recebidos'}</span></div>`;
@@ -3901,7 +3918,9 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const supremeWorkroomState=globalState.themeId==='theme_next_supreme'?await supremeState():null;
             if (renderVersion !== workroomRenderVersion || !document.getElementById('workroomFormModule')) return;
             const formSlot = $('#workroomFormModule');
-            if(getTheme()?.id==='theme_next_supreme'){
+            if(fauSemifinalComplete(globalState)){
+                formSlot.innerHTML=`<section class="rounded-xl border border-fashion-gold/40 bg-fashion-950 p-4"><h3 class="font-cinzel text-fashion-gold">Semifinal finalizada</h3><p class="text-sm text-gray-300 mt-2">${esc(fauSemifinalMessage(globalState))}</p></section>`;
+            } else if(getTheme()?.id==='theme_next_supreme'){
                 if(supremeWorkroomState?.phase!=='submissions'){
                     formSlot.innerHTML='<p class="text-sm text-gray-300">As imagens ficam bloqueadas a partir da abertura da Supreme Vote. Confira sua dupla em Meus looks.</p>';
                 }else if(Number(globalState.prazo)>now()){
@@ -4781,6 +4800,13 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                         person.exitAt=index;
                         person.exitReason='Eliminado pela votação.';
                     }));
+                    rounds.forEach((round,index)=>(round.semifinal?.out||[]).forEach(exit=>{
+                        const uid=fauArchiveExitUid(exit);
+                        const person=people.get(`uid:${uid}`)||ensurePerson(exit.ate||'Designer',uid);
+                        recordedDepartures.add(uid);
+                        person.exitAt=index;
+                        person.exitReason='Eliminado na semifinal.';
+                    }));
                     // Conservar despedidas legadas confirmadas quando não há um evento de urna para a pessoa.
                     departures.forEach(({week,name,reason})=>{
                         const index=rounds.findIndex(r=>fauArchiveWeekNumber(r.round)===week+1);
@@ -5407,7 +5433,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
           // A primeira WEEK não teve Elimination Pool, mesmo com BOTTOM no ranking.
           const roundId=String(round||'').trim();
           const roundTheme=String(rank?.themeId||rank?.temaId||rank?.theme||rank?.tema||'').toLowerCase();
-          const noPool=archiveWeekNumber(roundId)===1||roundTheme==='w01_first_garment'||rank?.naoEliminatoria===true||rank?.semEliminacao===true||rank?.elimTipo==='none';
+          const noPool=rank?.semifinal?.completed||archiveWeekNumber(roundId)===1||roundTheme==='w01_first_garment'||rank?.naoEliminatoria===true||rank?.semEliminacao===true||rank?.elimTipo==='none';
           const officialPool=!noPool&&Array.isArray(rank?.eliminationPool)?rank.eliminationPool:[];
           const poolPeople=[...new Map(officialPool.map(person=>{
             const id=String(typeof person==='string'?person:(person?.uid||person?.id||'')).trim();
@@ -5427,6 +5453,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             foraName?`<div class="fau-story-result"><span>FORA DE MODA</span><strong>${esc(foraName)}</strong>${currentUser?.role==='admin'&&String(round)==='2'?`<button type="button" class="fau-story-correct-fdm block mt-2 text-xs text-fashion-gold underline" data-round="${esc(round)}">Corrigir resultado oficial</button>`:''}</div>`:'',
             poolPeople.length?`<div class="fau-story-result"><span>ELIMINATION POOL</span><strong>${poolPeople.map(esc).join(', ')}</strong></div>`:(!noPool&&currentUser?.role==='admin'?`<div class="fau-story-result"><span>ELIMINATION POOL</span><p class="text-xs text-gray-400 mt-1">Indicações antigas não registradas no histórico.</p><button type="button" class="fau-story-repair-pool mt-2 border border-fashion-gold/50 rounded-lg px-3 py-2 text-xs text-fashion-gold" data-round="${esc(roundId)}">REGISTRAR OS 3 INDICADOS</button></div>`:''),
             voteNames.length?`<div class="fau-story-result fau-story-out"><span>${voteNames.length===1?'ELIMINADO PELA VOTAÇÃO':'ELIMINADOS PELA VOTAÇÃO'}</span><strong>${voteNames.map(esc).join(', ')}</strong></div>`:'',
+            rank?.semifinal?.out?.length?`<div class="fau-story-result fau-story-out"><span>OUT DA SEMIFINAL</span><strong>${rank.semifinal.out.map(row=>esc(row.ate||'Designer')).join(', ')}</strong></div>`:'',
             out.length?`<div class="fau-story-result fau-story-out"><span>OUTROS DESLIGAMENTOS DO EPISÓDIO</span><strong>${out.map(esc).join(', ')}</strong></div>`:''
           ].filter(Boolean);
           return `<article class="fau-archive-chapter" data-archive-chapter="${esc(round)}">
@@ -5936,7 +5963,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         });
     };
     const fauCritiqueKey = (round,juror,maison) => `${round}_${juror}_${encodeURIComponent(maison)}`;
-    const fauLegacyCritiqueOpen = () => !fauIsFinale(globalState) && globalState.themeId!=='theme_traitors' &&
+    const fauLegacyCritiqueOpen = () => !fauIsFinale(globalState) && !fauSemifinalComplete(globalState) && globalState.themeId!=='theme_traitors' &&
         globalState.criticasAbertas===true && !globalState.criticasEncerradas;
     const fauEvaluationCritiques = async round => {
         if(fauIsFinale(globalState)&&String(round)===String(globalState.rodada))return new Map();
@@ -7679,6 +7706,10 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         }catch(error){if(root.isConnected)root.textContent=error.message;}
     };
     VIEWS.tribunal = async () => {
+        if(fauSemifinalComplete(globalState)){
+            renderView(`<section class="fau-final-hero"><p>THE VOTING ROOM</p><h2>Semifinal finalizada</h2><p>${esc(fauSemifinalMessage(globalState))}</p></section>`);
+            return;
+        }
         if(fauIsFinale(globalState)&&!isAdmin){
             if(currentUser.role==='estilista'&&currentUser.out&&!globalState.finalistUids?.includes(currentUser.uid))return fauMountGuestFinale();
             renderView('<section class="fau-final-hero"><p>THE VOTING ROOM</p><h2>Grand Finale — The Final Judgment</h2><p>A avaliação nesta sala é exclusiva dos Designers eliminados elegíveis.</p></section>');
@@ -8268,7 +8299,12 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             if(result?.round!==context.round||result.version!==(context.state.resultsInputVersion??null)||
                 !fauSameStateValue(result.rows,scores))throw new Error('A apuração mudou. Reabra a prévia da final.');
         };
-        const computeSeasonStandings = async ({allowIncomplete=false,includeInactive=false,includeBreakdown=false,roundExitIds=[]}={}) => {
+        const computeSeasonStandings = async ({allowIncomplete=false,includeInactive=false,includeBreakdown=false,roundExitIds}={}) => {
+            if(!roundExitIds&&fauSemifinalComplete(globalState)){
+                const history=(await db.collection('ranking_historico_publico').doc(String(globalState.rodada)).get()).data();
+                roundExitIds=(history?.semifinal?.out||[]).map(fauArchiveExitUid);
+            }
+            roundExitIds=roundExitIds||[];
             if(fauIsFinale(globalState)&&!includeInactive){
                 const {report,finale,settings}=await fauFinaleReport();
                 if(!allowIncomplete){
@@ -8294,7 +8330,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const supremeSlots=supremeSelectedSlots(supremeRankingState);
             const round=String(globalState.rodada??'');
             const beauty=globalState.themeId==='theme_beauty_eye';
-            const isFinal=globalState.fase==='final';
+            const isFinal=fauIsFinale(globalState);
             const evaluations=evalsSnap.docs.map(doc=>doc.data());
             let requiredJury=null;
             if(!allowIncomplete&&(beauty||isFinal)){
@@ -8602,7 +8638,13 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                       <div id="fauGuideOutput" class="min-w-0 overflow-x-auto"></div>
                     </section>
                   </section>
-                  <div class="fau-command-previews"><div class="fau-command-previews-heading"><strong>PRÉVIAS DA RODADA</strong><span>Somente ADM · Não altera a rodada</span></div><div class="fau-command-quick-grid"><button type="button" data-fau-preview="jury" class="fau-command-btn">Notas e ranking</button><button type="button" id="btnPreviewPool" class="fau-command-btn" ${globalState.fase==='top5'?'hidden':''}>Elimination Pool</button>${globalState.fase==='top5'?'<button type="button" data-fau-preview="top5" class="fau-command-btn">Prévia do Top 3</button>':''}<button type="button" data-fau-preview="cast" class="fau-command-btn">Ícone / Fora de Moda</button><button type="button" data-fau-preview="save" ${globalState.fase==='top5'?'hidden':''} class="fau-command-btn">Votação de salvação</button></div><div id="fauPreviewViewer" class="hidden mt-4 rounded-xl border border-fashion-gold/40 bg-fashion-950 p-4" aria-label="Visualizador de prévias"><div class="flex items-center justify-between gap-3 mb-3"><strong id="fauPreviewViewerTitle" class="text-fashion-gold text-sm">Prévia privada</strong><button type="button" id="fauClosePreview" class="fau-command-btn" aria-label="Fechar prévia">Fechar ✕</button></div><div id="fauPoolPreviewHome" class="hidden" aria-live="polite"></div><details id="fauPrivatePreview" hidden><summary>Prévia de apuração</summary><div id="fauPrivatePreviewContent" class="mt-3 text-xs text-gray-200 space-y-2" aria-live="polite">Carregando...</div><button type="button" id="fauPrivatePreviewRefresh" class="fau-command-btn mt-3">Atualizar prévia</button></details></div></div>
+                  <div class="fau-command-previews"><div class="fau-command-previews-heading"><strong>PRÉVIAS DA RODADA</strong><span>Somente ADM · Não altera a rodada</span></div><div class="fau-command-quick-grid"><button type="button" data-fau-preview="jury" class="fau-command-btn">Notas e ranking</button><button type="button" id="btnPreviewPool" class="fau-command-btn" ${fauIsSemifinal(globalState)?'hidden':''}>Elimination Pool</button>${fauIsSemifinal(globalState)?'<button type="button" data-fau-preview="top5" class="fau-command-btn">Prévia do Top 3</button>':''}<button type="button" data-fau-preview="cast" class="fau-command-btn">Ícone / Fora de Moda</button><button type="button" data-fau-preview="save" ${fauIsSemifinal(globalState)?'hidden':''} class="fau-command-btn">Votação de salvação</button></div><div id="fauPreviewViewer" class="hidden mt-4 rounded-xl border border-fashion-gold/40 bg-fashion-950 p-4" aria-label="Visualizador de prévias"><div class="flex items-center justify-between gap-3 mb-3"><strong id="fauPreviewViewerTitle" class="text-fashion-gold text-sm">Prévia privada</strong><button type="button" id="fauClosePreview" class="fau-command-btn" aria-label="Fechar prévia">Fechar ✕</button></div><div id="fauPoolPreviewHome" class="hidden" aria-live="polite"></div><details id="fauPrivatePreview" hidden><summary>Prévia de apuração</summary><div id="fauPrivatePreviewContent" class="mt-3 text-xs text-gray-200 space-y-2" aria-live="polite">Carregando...</div><button type="button" id="fauPrivatePreviewRefresh" class="fau-command-btn mt-3">Atualizar prévia</button></details></div></div>
+                  ${fauSemifinalComplete(globalState)?`<section id="fauSemifinalTransition" class="rounded-xl border border-fashion-gold/40 bg-fashion-950 p-4 space-y-3">
+                    <h3 class="font-cinzel text-fashion-gold">Semifinal finalizada</h3>
+                    <p class="text-sm text-gray-300">${esc(fauSemifinalMessage(globalState))}</p>
+                    ${fauLegacySemifinal(globalState)?'<button id="btnRepairSemifinal" type="button" class="fau-command-btn">Restaurar o encerramento da semifinal</button>':
+                    '<button id="btnPrepareGrandFinale" type="button" class="fau-command-btn">Preparar Grande Final</button>'}
+                  </section>`:''}
                   ${fauCanSetTop5(globalState)?`<section id="fauActivateTop5Card" class="rounded-xl border border-fashion-gold/40 bg-fashion-950 p-4 space-y-2" hidden>
                     <p class="text-sm text-gray-300">A rodada atual está no modo Padrão com cinco Designers ativos.</p>
                     <button id="btnActivateTop5" type="button" class="fau-command-btn">Ativar semifinal Top 5</button>
@@ -8880,7 +8922,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             if(urnCard){
                 urnCard.classList.add('fau-salvation-control');
                 castControls.querySelector('.grid')?.append(urnCard);
-                if(globalState.fase==='top5'&&!globalState.urna)urnCard.hidden=true;
+                if(fauIsSemifinal(globalState)&&!globalState.urna)urnCard.hidden=true;
             }
           }
           if(titles)votingPanel.append(titles);
@@ -9379,7 +9421,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             if(!guide.isConnected)return;
             const record=snap.data()||{};
             const verdicts=record.eliminatedByVotes||[record.eliminatedByVote].filter(Boolean);
-            guide.dataset.outConfirmed=verdicts.length>=(globalState.elimDupla?2:1)||(
+            guide.dataset.outConfirmed=fauSemifinalComplete(globalState)||record.semifinal?.completed||verdicts.length>=(globalState.elimDupla?2:1)||(
               ['theme_rest_in_style','theme_tarantino'].includes(globalState.themeId)&&String(globalState.resultsEliminatedRound)===round
             )?'yes':'no';
             guide.dataset.urnClosed=!globalState.urna&&(Number(globalState.salvationBallotVersion)>=2||verdicts.length)?'yes':'no';
@@ -9421,7 +9463,21 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             output.finaleMounted=false;
             delete output.refreshFinale;
             if(mode==='top5'){
-                if(globalState.fase!=='top5')throw new Error('A prévia do Top 3 fica disponível na semifinal.');
+                if(!fauIsSemifinal(globalState))throw new Error('A prévia do Top 3 fica disponível na semifinal.');
+                if(fauSemifinalComplete(globalState)){
+                    const [saved,names]=await Promise.all([db.collection('ranking_historico_publico').doc(round).get(),getAtelierNamesMap()]);
+                    if(requestSeq!==fauPreviewSequence||String(globalState.rodada)!==round)return;
+                    const verdict=saved.data()?.semifinal;
+                    const finalists=verdict?.finalistUids||globalState.finalistUids||[];
+                    output.innerHTML=`<section class="space-y-3">
+                        <h3 class="font-cinzel text-lg text-fashion-gold">Semifinal finalizada</h3>
+                        <div><h4 class="text-fashion-gold">Finalistas confirmados</h4><ul class="text-sm text-gray-300">
+                            ${finalists.map(uid=>`<li>${esc(names[uid]||'Designer')}</li>`).join('')}
+                        </ul></div>
+                        ${verdict?.out?.length?`<div><h4 class="text-fashion-gold">OUT da semifinal</h4><ul class="text-sm text-gray-300">${verdict.out.map(row=>`<li>${esc(row.ate||names[row.uid]||'Designer')}</li>`).join('')}</ul></div>`:''}
+                    </section>`;
+                    return;
+                }
                 const standings=await computeSeasonStandings({allowIncomplete:true});
                 if(requestSeq!==fauPreviewSequence||String(globalState.rodada)!==round)return;
                 const decision=fauTop5Decision(standings);
@@ -9649,9 +9705,10 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             <details class="border-t border-fashion-800 pt-2"><summary class="cursor-pointer text-xs text-emerald-300">✓ Já enviaram (${done.length})</summary><div class="flex flex-wrap gap-1.5 mt-2">${names(done)}</div></details>
           </article>`;
         };
-        if(globalState.fase==='top5'){
+        if(fauIsSemifinal(globalState)){
           $('#btnApurarBerlinda').hidden=true;
           $('#btnCalcTop5').textContent='Apurar Top 3';
+          $('#btnCalcTop5').hidden=fauSemifinalComplete(globalState);
         }
         if(fauIsFinale(globalState)){
           $('#fauBroadcast').hidden=true;
@@ -9679,6 +9736,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
           await db.runTransaction(async tx=>{
             const state=await readResultState(tx,context);
             const [history,publicHistory]=await Promise.all([tx.get(context.history),tx.get(context.publicHistory)]);
+            if(!closing&&fauSemifinalComplete(state))throw new Error('A semifinal já foi finalizada.');
             if(!closing&&officialRanking(history.data(),publicHistory.data()))throw new Error('O ranking já foi publicado. As notas desta rodada não podem ser reabertas.');
             if(!!state.notasEncerradas===closing)throw new Error('A janela de notas já mudou. Atualize o painel.');
             tx.update(roundStateRef,{notasEncerradas:closing,juryStateRound:context.round,resultsInputVersion:(Number(state.resultsInputVersion)||0)+1});
@@ -10022,8 +10080,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const standings=(await computeSeasonStandings()).sort((a,b)=>b.rd-a.rd||b.tot-a.tot);
             if(!standings.length)throw new Error('Não há avaliações para calcular o ranking privado.');
             const count=standings.length;
-            const isFinal=globalState.fase==='final';
-            const isSemifinal=globalState.fase==='top5';
+            const isFinal=fauIsFinale(globalState);
+            const isSemifinal=fauIsSemifinal(globalState);
             const bottom=isFinal?0:isSemifinal?1:Math.min(2,Math.max(0,count-1));
             const desiredTop=count>=16?5:count>=11?4:count>=7?3:count===6?2:Math.min(2,count);
             const configuredTop=Math.max(0,Number(globalState.critiqueTopCount||0));
@@ -10068,7 +10126,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             // A classificação é calculada entre os participantes que desfilaram.
             // Não reaproveitar BOTTOM/LOW de um ranking que incluía ausentes.
             const count=rank.length;
-            const isFinal=globalState.fase==='final',isSemifinal=globalState.fase==='top5';
+            const isFinal=fauIsFinale(globalState),isSemifinal=fauIsSemifinal(globalState);
             const bottom=isFinal?0:isSemifinal?1:Math.min(2,Math.max(0,count-1));
             const desiredTop=count>=16?5:count>=11?4:count>=7?3:count===6?2:Math.min(2,count);
             const configuredTop=Math.max(0,Number(globalState.critiqueTopCount||0));
@@ -10313,6 +10371,9 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         };
         const sameResultRows=(a,b)=>Array.isArray(a)&&Array.isArray(b)&&JSON.stringify(scoreFreeRows(a))===JSON.stringify(scoreFreeRows(b));
         const roundVoteExitIds=history=>fauArchiveVoteExits(history).map(fauArchiveExitUid).sort();
+        const roundResultExitIds=history=>[...new Set([
+            ...roundVoteExitIds(history),...(history?.semifinal?.out||[]).map(fauArchiveExitUid)
+        ])].sort();
         const recordedFora=titles=>Object.hasOwn(titles,'fora')?titles.fora??null:titles.fdm??null;
         const officialRanking=(history,publicHistory)=>{
           const rows=history?.rows,publicRows=publicHistory?.rows;
@@ -10328,7 +10389,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             standings=[...standings].sort(fauCompareWeeklyStandings);
             if(state.themeId==='theme_plaid_bay' && await restaState()) throw new Error('Ranking já publicado: não recalcule a classificação durante ou depois do Resta Um.');
             const count = standings.length;
-            const isFinal = fauIsFinale(state)||state.fase==='final';
+            const isFinal = fauIsFinale(state);
             if(fauIsFinale(state)&&(count!==3||standings.some(row=>!Number.isFinite(row.rd))))
                 throw new Error('A Grande Final precisa das cinco avaliações completas dos três finalistas.');
             if(isFinal&&standings.some((row,index)=>index>0&&row.rd===standings[index-1].rd))
@@ -10339,7 +10400,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             // TOP inclui o WIN; LOW também existe em rodadas sem eliminação.
             const weeklyGroups = (() => {
                 if (isFinal) return {top:0,low:0,bottom:0};
-                if (state.fase === 'top5') return {top:4,low:0,bottom:1}; // Semifinal: eliminação segue o acumulado.
+                if (fauIsSemifinal(state)) return {top:4,low:0,bottom:1}; // Semifinal: eliminação segue o acumulado.
                 const desiredTop = count >= 16 ? 5 : count >= 11 ? 4 : count >= 7 ? 3 : count === 6 ? 2 : Math.min(2,count);
                 const configuredBottom = Math.max(0, Number(state.critiqueBottomCount||0));
                 const configuredTop = Math.max(0, Number(state.critiqueTopCount||0));
@@ -10450,7 +10511,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             if(sameRoundInputs.some(key=>!fauSameStateValue(state[key],context.state[key]))||
               state.modos?.[context.round]!==context.state.modos?.[context.round])throw new Error('A apuração mudou. Confira os dados antes de confirmar novamente.');
             if(published!==!!officialRows||(published&&!sameResultRows(previous.rows,officialRows)))throw new Error('O ranking mudou. Recarregue antes de concluir a publicação.');
-            if(roundExitIds&&!fauSameStateValue(roundExitIds,roundVoteExitIds(publicPrevious)))throw new Error('O OUT registrado mudou. Confira a publicação novamente.');
+            if(roundExitIds&&!fauSameStateValue(roundExitIds,roundResultExitIds(publicPrevious)))throw new Error('O OUT registrado mudou. Confira a publicação novamente.');
             if(titles){
               if(registeredTitles!==(oldTitles?.published===true))throw new Error('O registro dos títulos mudou. Confira a publicação novamente.');
               if(registeredTitles){
@@ -10738,7 +10799,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
           const published=officialRanking(history,publicHistory);
           if(published&&(history.resultsComplete===true||(state.rankingLiberado===true&&registeredTitles)))throw new Error('O ranking desta Week já foi publicado.');
           if(!registeredTitles&&(isCastBallotTypeOpen(state,'veto')||isCastBallotTypeOpen(state,'fdm')))throw new Error('Encerre as votações de Ícone e Fora de Moda antes de publicar os títulos.');
-          const roundExitIds=roundVoteExitIds(publicHistory);
+          const roundExitIds=roundResultExitIds(publicHistory);
           const standings=published?[]:await computeSeasonStandings({roundExitIds});
           const planned=published?null:await prepareRoundRanking(state,standings,publicHistory);
           const ranking=published?{rodada:state.rodada,rows:history.rows,classificationSlots:history.classificationSlots}:planned.ranking;
@@ -11146,7 +11207,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         $('#btnToggleUrn').onclick = safeExec(async () => {
             const context=resultContext();
             const opening=!context.state.urna;
-            if(opening&&context.state.fase==='top5')throw new Error('A semifinal define o Top 3 pela apuração das notas.');
+            if(opening&&fauIsSemifinal(context.state))throw new Error('A semifinal define o Top 3 pela apuração das notas.');
             if(opening&&context.state.themeId==='theme_rest_in_style')throw new Error('Rest in Style usa o julgamento especial. A urna comum não se aplica.');
             if(globalState.themeId==='w01_first_garment' && !globalState.urna) throw new Error('THE FIRST GARMENT não tem votação de eliminação. As notas continuam contando para o ranking acumulado.');
             if(globalState.themeId==='theme_plaid_bay' && !globalState.urna){
@@ -11405,7 +11466,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const isBeauty = selectedTheme === 'theme_beauty_eye';
             const isFirstGarment = selectedTheme === 'w01_first_garment';
             const finale=selectedTheme==='w_finale';
-            if(finale&&new Set(globalState.finalistUids||[]).size!==3)throw new Error('Confirme os três finalistas na semifinal.');
+            if(finale&&(!fauSemifinalComplete(globalState)||!fauHasFinalists(globalState.finalistUids)))
+                throw new Error('Confirme os três finalistas na semifinal antes de abrir a Grande Final.');
             const numSubmissoes = finale ? 4 : isBeauty || isFirstGarment ? 1 : Number($('#newRoundSubmissions').value);
             const scoringMode = finale || isBeauty ? 'soma' : isFirstGarment ? 'media' : $('#newRoundSoma').value;
             const elimTipo = finale || isFirstGarment ? 'none' : $('#newRoundElimType').value;
@@ -11444,6 +11506,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 workflowStageRound: rid,
                 juryStateRound: rid,
                 critiqueStateRound: rid,
+                ...(finale?{finaleGuestRound:rid,finaleGuestOpen:false,finaleGuestMinimum:1}:{}),
                 regras: $('#newRoundRules').value.trim(),
                 briefing: $('#newRoundBriefing').value.trim() || (SEASON_THEMES[$('#newThemeId').value]?.mandate || ''),
                 proxTema: null, proxOpcoes: [], poderUid: null, poderNome: null,
@@ -11455,6 +11518,18 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 ]);
                 const state=fresh.data()||{};
                 if(!isAdmin||String(state.rodada||'')!==previousRound)throw new Error('A rodada mudou. Atualize o painel.');
+                if(finale){
+                    const [semifinal,semifinalPublic]=await Promise.all([
+                        tx.get(db.collection('ranking_historico').doc(previousRound)),
+                        tx.get(db.collection('ranking_historico_publico').doc(previousRound))
+                    ]);
+                    const verdict=semifinalPublic.data()?.semifinal;
+                    if(!fauSemifinalComplete(state)||!verdict?.completed||!fauHasFinalists(state.finalistUids)||
+                        !fauSameStateValue(verdict.finalistUids,state.finalistUids))
+                        throw new Error('Registre o encerramento da semifinal antes de abrir a Grande Final.');
+                    if(!officialRanking(semifinal.data(),semifinalPublic.data()))
+                        throw new Error('Publique a classificação da semifinal antes de abrir a Grande Final.');
+                }
                 if(rid===previousRound||Object.hasOwn(state.modos||{},rid)||history.exists||publicHistory.exists)throw new Error('Este identificador já foi usado. Escolha um novo ID de rodada.');
                 if(pzTimestamp<=now())throw new Error('Informe um prazo futuro.');
                 const weekNumber=fauArchiveWeekNumber(rid,{themeId:selectedTheme})||
@@ -11466,6 +11541,21 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             showToast(`${SEASON_THEMES[selectedTheme]?.title||'Rodada personalizada'} · Rodada iniciada`);
         });
 
+        $('#btnPrepareGrandFinale')?.addEventListener('click',()=>{
+            if(!fauSemifinalComplete(globalState))return;
+            const theme=$('#newThemeId');
+            if(![...theme.options].some(option=>option.value==='w_finale'))
+                theme.add(new Option(SEASON_THEMES.w_finale.title,'w_finale'));
+            theme.value='w_finale';
+            theme.dispatchEvent(new Event('change',{bubbles:true}));
+            applyPreset('final');
+            const deadline=$('#newRoundDeadline');
+            for(let section=deadline.parentElement;section;section=section.parentElement){
+                if(section.tagName==='DETAILS')section.open=true;
+            }
+            deadline.scrollIntoView({block:'center'});
+            deadline.focus({preventScroll:true});
+        });
         // Pre-flight: erros bloqueantes são revalidados no clique, nunca apenas na aparência.
         const fauRoundPreflight=()=>{
           const rid=slug($('#newRoundId')?.value||'');
@@ -11480,6 +11570,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             {ok:Number.isFinite(timestamp)&&timestamp>Date.now(),label:'Prazo de entrega válido e no futuro'},
             {ok:!!theme||!!($('#newRoundRules')?.value||'').trim(),label:'Tema selecionado ou resumo personalizado preenchido'},
             {ok:Number.isInteger(count)&&count>=1&&count<=4,label:'Quantidade de fotos entre 1 e 4'},
+            {ok:phase!=='final'||theme?.id==='w_finale',label:'Tema The Four Acts of a Legend para a Grande Final'},
             {ok:phase!=='final'||count===4,label:'Grande Final configurada com quatro looks'},
             {ok:phase!=='final'||elim==='none',label:'Grande Final sem eliminação intermediária'},
             {ok:!theme||!theme.drawType||theme.drawType==='none'||!!theme.mandate,label:'Dinâmica especial com instruções definidas'}
@@ -12423,7 +12514,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             if(!context.state.notasEncerradas)throw new Error('Encerre as notas dos jurados antes de publicar.');
             const [history,publicHistory]=await Promise.all([context.history.get(),context.publicHistory.get()]);
             if(officialRanking(history.data(),publicHistory.data()))throw new Error('O ranking desta Week já foi publicado.');
-            const roundExitIds=roundVoteExitIds(publicHistory.data());
+            const roundExitIds=roundResultExitIds(publicHistory.data());
             const standings=await computeSeasonStandings({roundExitIds});
             const {ranking,stateUpdate,drafts}=await prepareRoundRanking(context.state,standings,publicHistory.data());
             const output=$('#adminOutput');
@@ -12535,7 +12626,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         };
 
         $('#btnApurarBerlinda').onclick = safeExec(async () => {
-            if(globalState.fase==='top5')throw new Error('Use Top 5 → Top 3 para apurar a semifinal.');
+            if(fauIsSemifinal(globalState))throw new Error('Use Top 5 → Top 3 para apurar a semifinal.');
             const context=resultContext();
             eliminationPreview=null;
             const output=$('#adminOutput');
@@ -12602,10 +12693,59 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             }));
         });
 
+        const recordSemifinalCompletion=(tx,context,state,finalistUids,out,completedAt=firebase.firestore.FieldValue.serverTimestamp())=>{
+            tx.set(context.publicHistory,{
+                semifinal:{completed:true,finalistUids,out,completedAt}
+            },{merge:true});
+            tx.update(roundStateRef,{
+                fase:'top5',semifinalCompletedRound:context.round,finalistUids,
+                workflowStage:'results',workflowStageRound:context.round,
+                castVoteLocks:{...state.castVoteLocks,[context.round]:{...state.castVoteLocks?.[context.round],veto:true,fdm:true}},
+                resultsInputVersion:(Number(state.resultsInputVersion)||0)+1
+            });
+        };
+
+        const repairSemifinal=$('#btnRepairSemifinal');
+        if(repairSemifinal)repairSemifinal.onclick=safeExec(async()=>{
+            const context=resultContext();
+            if(!fauLegacySemifinal(context.state))return;
+            const audit=(await db.collection('auditoria_producao').where('round','==',context.round).get()).docs
+                .filter(doc=>doc.data().action==='top5_confirmed'&&
+                    fauSameStateValue(doc.data().details?.finalistUids,context.state.finalistUids));
+            if(audit.length!==1)throw new Error('O registro original do Top 3 precisa ser conferido no histórico.');
+            const auditRef=db.collection('auditoria_producao').doc();
+            await db.runTransaction(async tx=>{
+                const state=await readResultState(tx,context);
+                const [log,history]=await Promise.all([tx.get(audit[0].ref),tx.get(context.publicHistory)]);
+                const details=log.data()?.details;
+                const finalistUids=state.finalistUids;
+                const outIds=details?.out;
+                if(!fauLegacySemifinal(state)||!state.notasEncerradas||state.urna||
+                    !fauSameStateValue(finalistUids,details?.finalistUids)||
+                    !Array.isArray(outIds)||outIds.length!==2||
+                    new Set([...outIds,...finalistUids]).size!==5||
+                    outIds.some(uid=>typeof uid!=='string'||!uid)){
+                    throw new Error('A semifinal mudou ou o veredito registrado diverge do estado atual.');
+                }
+                const profiles=await Promise.all(outIds.map(uid=>tx.get(db.doc(`perfis/${uid}`))));
+                if(profiles.some(profile=>!profile.exists||profile.data().out!==true))
+                    throw new Error('Os dois desligamentos precisam estar registrados nos perfis.');
+                const existing=history.data()?.semifinal;
+                if(existing?.completed&&(!fauSameStateValue(existing.finalistUids,finalistUids)||
+                    !fauSameStateValue(existing.out?.map(row=>row.uid),outIds)))
+                    throw new Error('O registro do Top 3 no histórico diverge da confirmação original.');
+                const out=profiles.map(profile=>({uid:profile.id,ate:profile.data().ate||'Designer'}));
+                recordSemifinalCompletion(tx,context,state,finalistUids,out,existing?.completedAt||log.data().at);
+                writeResultAudit(tx,auditRef,context,'top5_lifecycle_restored',{originalDecision:audit[0].id});
+            });
+            showToast('Encerramento da semifinal restaurado.');
+        });
+
         $('#btnCalcTop5').onclick = safeExec(async () => {
             calculationState=null;
             const context=resultContext();
-            if(context.state.fase!=='top5')throw new Error('A apuração do Top 3 fica disponível na semifinal.');
+            if(!fauIsSemifinal(context.state))throw new Error('A apuração do Top 3 fica disponível na semifinal.');
+            if(fauSemifinalComplete(context.state))throw new Error('A semifinal já foi finalizada. Confira o Top 3 registrado nas prévias.');
             if(!context.state.notasEncerradas)throw new Error('Encerre as notas para apurar o Top 3. Use a prévia para acompanhar a semifinal.');
             const standings=await computeSeasonStandings();
             const decision=fauTop5Decision(standings);
@@ -12987,11 +13127,19 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                     const refs=outList.map(item=>db.doc(`perfis/${item.uid}`));
                     await db.runTransaction(async tx=>{
                         const state=await readResultState(tx,context);
-                        const profiles=await Promise.all(refs.map(ref=>tx.get(ref)));
-                        if(state.fase!=='top5'||!state.notasEncerradas||state.resultsInputVersion!==context.state.resultsInputVersion||
-                          profiles.some(profile=>!profile.exists||profile.data().out))throw new Error('A semifinal mudou. Refaça a apuração antes de confirmar.');
+                        const candidates=[...refs,...finalistUids.map(uid=>db.doc(`perfis/${uid}`))];
+                        const [history,supreme,...profiles]=await Promise.all([
+                            tx.get(context.publicHistory),
+                            state.themeId==='theme_next_supreme'?tx.get(supremeRef(context.round)):null,
+                            ...candidates.map(ref=>tx.get(ref))
+                        ]);
+                        if(state.fase!=='top5'||fauSemifinalComplete(state)||history.data()?.semifinal?.completed||
+                          state.themeId!==context.state.themeId||!state.notasEncerradas||state.urna||
+                          (state.themeId==='theme_next_supreme'&&supreme.data()?.phase!=='selected')||
+                          state.resultsInputVersion!==context.state.resultsInputVersion||!profiles.every(fauTop5ActiveProfile))
+                            throw new Error('A semifinal mudou. Refaça a apuração antes de confirmar.');
                         refs.forEach(ref=>tx.update(ref,{out:true}));
-                        tx.update(roundStateRef,{fase:'final',finalistUids});
+                        recordSemifinalCompletion(tx,context,state,finalistUids,outList.map(({uid,ate})=>({uid,ate})));
                         writeResultAudit(tx,auditRef,context,'top5_confirmed',{out:outList.map(item=>item.uid),finalistUids});
                     });
                     await Promise.all(outList.map(item=>fauPublishOutIdentity(item.uid)));
@@ -13216,7 +13364,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         const pretty = r => String(r || '').toUpperCase();
         setInterval(() => {
             if (typeof currentUser === 'undefined' || !currentUser || !globalState || !globalState.rodada || !globalState.themeId) { hero.classList.add('hidden'); return; }
-            const fase = globalState.fase === 'final' ? 'THE GRAND FINALE' : globalState.fase === 'top5' ? 'TOP 5 — THE FINAL FILTER' : 'THE CHALLENGE';
+            const fase = fauIsFinale(globalState) ? 'THE GRAND FINALE' : fauIsSemifinal(globalState) ? 'TOP 5 — THE FINAL FILTER' : 'THE CHALLENGE';
             const d = (globalState.prazo || 0) - Date.now();
             const t = !globalState.prazo ? 'WORKROOM · AGUARDANDO PRAZO' : d <= 0 ? 'TIME IS UP · THE WORKROOM IS CLOSED' : d <= 60000 ? 'THE FINAL MINUTE' : d <= 600000 ? 'THE FINAL COUNTDOWN' : d <= 3600000 ? 'ONE HOUR REMAINING' : d <= 86400000 ? 'THE FINAL DAY' : 'THE WORKROOM IS OPEN';
             hero.innerHTML = `<div class="text-[10px] tracking-[.4em] text-fashion-gold font-cinzel">${fase}</div><div class="font-cinzel text-white text-lg tracking-widest">${esc(fauRoundLabel())}</div><div class="font-mono text-xs ${d <= 0 ? 'text-red-400' : 'text-gray-300'}">${t}</div>`;
@@ -14197,7 +14345,7 @@ document.addEventListener('keydown',e=>{if(e.key!=='Enter'&&e.key!==' ')return;c
    if(stage.elimination||['cast:both','fauOfficialLoad','fauCritiquePublish'].includes(stage.action))return {...stage,elimination:true};
    if(stage.key==='resultsPublished')return {...stage,desc:'Confira a pontuação dos quatro atos e de The Collection antes de publicar.'};
   }
-  if(globalState.fase==='top5'){
+  if(fauIsSemifinal(globalState)){
    if(['pool','urnOpen','urnClosed'].includes(stage.key))return {...stage,skipped:true};
    if(stage.key==='outConfirmed')return {...stage,elimination:false,title:'Definir os três finalistas',
     desc:'Encerre as notas e confira quem avança pelo acumulado e pelas notas da semifinal.',

@@ -89,11 +89,14 @@ async function getAccessToken(env) {
   return cachedToken.value;
 }
 
+function readFirestoreValue(value) {
+  if (value.arrayValue) return (value.arrayValue.values || []).map(readFirestoreValue);
+  if (value.integerValue !== undefined) return Number(value.integerValue);
+  return value.stringValue ?? value.booleanValue ?? value.doubleValue ?? null;
+}
+
 function documentFields(document) {
-  return Object.fromEntries(Object.entries(document?.fields || {}).map(([name, value]) => [
-    name, value.stringValue ?? value.booleanValue ?? value.doubleValue ??
-      (value.integerValue === undefined ? null : Number(value.integerValue)),
-  ]));
+  return Object.fromEntries(Object.entries(document?.fields || {}).map(([name, value]) => [name, readFirestoreValue(value)]));
 }
 
 function firestoreValue(value) {
@@ -142,6 +145,11 @@ export async function updateCounter(env, refresh) {
     const state = await getDocument('config/estado');
     if (!state?.rodada || !(Number(state.prazo) > Date.now())) return false;
     const rodada = String(state.rodada);
+    const finale = state.themeId === 'w_finale';
+    const legacySemifinal = state.themeId === 'theme_next_supreme' && state.fase === 'final' &&
+      Array.isArray(state.finalistUids) && state.finalistUids.length === 3 && new Set(state.finalistUids).size === 3 &&
+      state.finalistUids.every(uid => typeof uid === 'string' && uid.length > 0);
+    if (state.semifinalCompletedRound === rodada || legacySemifinal) return false;
     if (refresh) {
       if (refresh.round !== rodada) return false;
       if (refresh.lookId) {
@@ -165,9 +173,12 @@ export async function updateCounter(env, refresh) {
     ]);
 
     const released = ['assigned', 'exhibition'].includes(twist?.phase);
-    const required = beauty ? (released ? 2 : 1) : state.fase === 'final' ? 4 : Number(state.numSubmissoes) || 1;
+    const required = beauty ? (released ? 2 : 1) : finale ? 4 : Number(state.numSubmissoes) || 1;
+    const finalistIds = new Set(finale && Array.isArray(state.finalistUids) ? state.finalistUids : []);
     const counts = new Map(profiles.filter(document => isEligible(documentFields(document)))
-      .map(document => [document.name.split('/').at(-1), 0]));
+      .map(document => document.name.split('/').at(-1))
+      .filter(uid => !finale || finalistIds.has(uid))
+      .map(uid => [uid, 0]));
     for (const document of looks) {
       const { uid, slot } = documentFields(document);
       if (counts.has(uid) && (!beauty || released || Number(slot || 1) === 1)) {
