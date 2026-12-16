@@ -346,9 +346,18 @@ export async function submitFinaleCollection({ db, round, uid, ate, currentUid, 
     return { ...row, id, ref: db.doc(`looks/${id}`) };
   });
 
+  const changedMessage = 'A coleção mudou em outra sessão. Recarregue o Workroom para conferir antes de enviar.';
+  const previousLooks = payload.filter(row => row.previous);
+  if (previousLooks.length < payload.length) {
+    // Uma leitura por ID de um look ainda inexistente não comprova a autoria nas regras do Firestore.
+    const own = await db.collection('looks').where('uid', '==', uid).where('rodada', '==', round).get({ source: 'server' });
+    const knownIds = new Set(previousLooks.map(row => row.id));
+    if (own.docs.some(doc => !knownIds.has(doc.id))) throw new Error(changedMessage);
+  }
+
   return db.runTransaction(async tx => {
     const [episode, profile, ...saved] = await Promise.all([
-      tx.get(db.doc('config/estado')), tx.get(db.doc(`perfis/${uid}`)), ...payload.map(row => tx.get(row.ref)),
+      tx.get(db.doc('config/estado')), tx.get(db.doc(`perfis/${uid}`)), ...previousLooks.map(row => tx.get(row.ref)),
     ]);
     const state = episode.data(), designer = profile.data();
     if (currentUid() !== uid || state?.themeId !== 'w_finale' || String(state.rodada) !== String(round) ||
@@ -357,14 +366,11 @@ export async function submitFinaleCollection({ db, round, uid, ate, currentUid, 
       throw new Error('A sessão ou a rodada mudou. Confira o Workroom.');
     }
     if (!(Number(state.prazo) > now())) throw new Error('O prazo de entrega foi encerrado.');
-    for (const [index, row] of payload.entries()) {
-      const stored = saved[index].data(), previous = row.previous;
-      const changed = previous
-        ? !stored || stored.uid !== uid || String(stored.rodada) !== String(round) ||
-          Number(stored.slot) !== row.slot || ['titulo', 'mem', 'url'].some(field => stored[field] !== previous[field])
-        : saved[index].exists;
-      if (changed) {
-        throw new Error('A coleção mudou em outra sessão. Recarregue o Workroom para conferir antes de enviar.');
+    for (const [index, row] of previousLooks.entries()) {
+      const stored = saved[index].data();
+      if (!stored || stored.uid !== uid || String(stored.rodada) !== String(round) ||
+          Number(stored.slot) !== row.slot || ['titulo', 'mem', 'url'].some(field => stored[field] !== row.previous[field])) {
+        throw new Error(changedMessage);
       }
     }
     for (const { slot, id, previous, ref, fields } of payload) {
@@ -373,6 +379,7 @@ export async function submitFinaleCollection({ db, round, uid, ate, currentUid, 
           tx.update(ref, { ...fields, editedAt: editedAt() });
       } else {
         tx.set(ref, { uid, ate, rodada: round, themeId: 'w_finale', slot, ...fields, t: now() });
+        // O recibo permite criação pelo Designer. Uma segunda criação concorrente é recusada como atualização.
         tx.set(db.doc(`envios/${id}`), { rodada: round, uid });
       }
     }

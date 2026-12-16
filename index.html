@@ -3665,6 +3665,11 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                     else navigate('work');
                 }
             }catch(error){
+                if(error.code==='permission-denied'){
+                    const message='O servidor recusou a entrega. Confira se o prazo está aberto e recarregue a Workroom. Seu rascunho fica neste navegador.';
+                    status.textContent=message;
+                    throw new Error(message,{cause:error});
+                }
                 status.textContent=error.message||'Não foi possível enviar a coleção. Tente novamente.';
                 throw error;
             }finally{busy=false;refresh();}

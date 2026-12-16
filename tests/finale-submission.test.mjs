@@ -15,13 +15,37 @@ function fixture() {
     rows: acts.map(({ slot }) => ({ title: `Ato ${slot}`, concept: `Conceito ${slot}`, file: slot })),
     db: {
       doc: path => path,
+      collection(path) {
+        const filters = new Map();
+        const query = {
+          where(field, operator, value) {
+            assert.equal(operator, '==');
+            filters.set(field, value);
+            return query;
+          },
+          async get() {
+            assert.equal(path, 'looks');
+            assert.equal(filters.get('uid'), uid);
+            return { docs: [...records.entries()].filter(([key, data]) => key.startsWith('looks/') &&
+              [...filters].every(([field, value]) => data[field] === value))
+              .map(([key, data]) => ({ id: key.split('/').at(-1), data: () => data })) };
+          },
+        };
+        return query;
+      },
       async runTransaction(apply) {
         const writes = [];
         const result = await apply({
-          get: async path => ({ data: () => records.get(path), exists: records.has(path) }),
+          get: async path => {
+            if (path.startsWith('looks/') && records.get(path)?.uid !== uid)
+              throw Object.assign(new Error('Missing or insufficient permissions.'), { code: 'permission-denied' });
+            return { data: () => records.get(path), exists: records.has(path) };
+          },
           set: (path, value) => writes.push([path, value]),
           update: (path, value) => writes.push([path, { ...records.get(path), ...value }]),
         });
+        if (writes.some(([path]) => path.startsWith('envios/') && records.has(path)))
+          throw Object.assign(new Error('Missing or insufficient permissions.'), { code: 'permission-denied' });
         for (const [path, value] of writes) records.set(path, value);
         return result;
       },
@@ -60,7 +84,7 @@ test('coleção incompleta, prazo vencido e edição concorrente deixam a entreg
     [({ config }) => { config.rows[3].concept = ' '; }, /Complete/],
     [({ config }) => { config.now = () => 200; }, /prazo/],
     [({ config, records }) => {
-      records.set(`looks/${config.round}_${config.uid}_3`, { titulo: 'Envio em outra sessão' });
+      records.set(`looks/${config.round}_${config.uid}_3`, { titulo: 'Envio em outra sessão', uid: config.uid, rodada: config.round, slot: 4 });
     }, /outra sessão/],
   ]) {
     const data = fixture();
@@ -69,4 +93,19 @@ test('coleção incompleta, prazo vencido e edição concorrente deixam a entreg
     await assert.rejects(submitFinaleCollection(data.config), message);
     assert.deepEqual(data.records, before);
   }
+});
+
+test('um recibo criado após a consulta impede sobrescrever a coleção concorrente', async () => {
+  const { config, records } = fixture();
+  const id = `${config.round}_${config.uid}_0`;
+  const run = config.db.runTransaction;
+  config.db.runTransaction = handler => {
+    records.set(`looks/${id}`, { uid: config.uid, rodada: config.round, titulo: 'Coleção mais recente' });
+    records.set(`envios/${id}`, { rodada: config.round, uid: config.uid });
+    return run(handler);
+  };
+
+  await assert.rejects(submitFinaleCollection(config), { code: 'permission-denied' });
+  assert.equal(records.get(`looks/${id}`).titulo, 'Coleção mais recente');
+  assert.equal([...records.keys()].filter(path => path.startsWith('looks/')).length, 1);
 });
