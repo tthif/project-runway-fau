@@ -1176,13 +1176,12 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
 .fau-final-card progress{width:100%;height:.55rem;accent-color:#d1b386}
 .fau-final-look{display:grid;grid-template-columns:minmax(70px,26%) minmax(0,1fr);gap:.8rem}
 .fau-final-look img{width:100%;aspect-ratio:3/4;object-fit:contain;background:#100d12;border-radius:7px}
-[data-finale-bar]{position:sticky;top:var(--fau-finale-top,7rem);z-index:25}
 [data-finale-bar] select{min-width:0;min-height:40px}
 [data-finale-bar] select[hidden],[data-finale-stream] [hidden]{display:none!important}
 [data-finale-bar] button,[data-action=finale-collapse]{min-height:38px}
 [data-finale-bar] progress{display:block;width:100%;height:4px;accent-color:#d1b38b}
 [data-finale-error]:empty{display:none}
-[data-finale-entry],[data-finale-footer]{scroll-margin-top:calc(var(--fau-finale-top,7rem) + var(--fau-finale-bar-height,5rem) + .5rem)}
+[data-finale-entry],[data-finale-footer]{scroll-margin-top:calc(var(--fau-finale-header-height,7rem) + .5rem)}
 [data-finale-score][aria-valuetext="Sem nota"]{opacity:.55}
 .fau-finale-review>summary{min-height:44px;padding:.7rem 0;cursor:pointer;color:#e5c999;font-size:.85rem}
 .fau-battle-hero{padding:clamp(14px,3vw,24px)}
@@ -7814,18 +7813,16 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         let footerMarkup='', saving=false, savingIndex, error='';
         const collapsed=new Set();
         const identity=unit=>JSON.stringify([unit.uid,unit.slot,unit.look]);
-        const toolbar=()=>{
-            const nav=document.getElementById('navContainer')?.parentElement;
-            const header=document.querySelector('body > header');
-            const top=(header?.offsetHeight||0)+(nav?.offsetHeight||0);
-            root.style.setProperty('--fau-finale-top',top+'px');
-            root.style.setProperty('--fau-finale-bar-height',(root.querySelector('[data-finale-bar]')?.offsetHeight||0)+'px');
-        };
-        const observer=new ResizeObserver(toolbar);
         const nav=document.getElementById('navContainer')?.parentElement;
         const header=document.querySelector('body > header');
+        const updateScrollOffset=()=>{
+            const height=(header?.offsetHeight||0)+(nav?.offsetHeight||0);
+            root.style.setProperty('--fau-finale-header-height',height+'px');
+        };
+        const observer=new ResizeObserver(updateScrollOffset);
         if(nav)observer.observe(nav);
         if(header)observer.observe(header);
+        updateScrollOffset();
         unsubsTab.push(()=>observer.disconnect());
         const pending=(unit,index)=>{
             const {complete,dirty}=read(unit,index);
@@ -7986,14 +7983,9 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 return fauFinaleAssessment(finale,{unit,index,name,looks:finale.finaleLooks(looks,unit.uid),scores,comment,locked,guest:!!footer});
             }).join('')}</div>
             ${footer?'<section class="border-t border-fashion-700 py-3" data-finale-footer tabindex="-1"></section>':''}`;
-            observer.disconnect();
-            if(nav)observer.observe(nav);
-            if(header)observer.observe(header);
-            observer.observe(root.querySelector('[data-finale-bar]'));
             cards().forEach(card=>setCollapsed(card,collapsed.has(identity(units[Number(card.dataset.finaleEntry)]))));
             filterCards();
             refresh();
-            toolbar();
         };
         const edit=input=>{
             const card=input.closest('[data-finale-entry]');
@@ -8024,7 +8016,6 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             if(filter==='act')act=Number(event.target.value);
             filterCards();
             refresh({syncInputs:true});
-            visibleCards()[0]?.scrollIntoView({block:'start'});
         };
         root.onclick=safeExec(async event=>{
             if(event.target.matches('[data-finale-score]')){edit(event.target);return;}
@@ -8050,8 +8041,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                         refresh({syncInputs:true});
                         candidates=visibleCards().filter(isPending);
                     }
-                    const barBottom=root.querySelector('[data-finale-bar]').getBoundingClientRect().bottom;
-                    jump(candidates.find(card=>card.getBoundingClientRect().top>barBottom+20)||candidates[0]);
+                    jump(candidates[0]);
                     return;
                 }
                 case 'finale-save':await saveEvaluations(Number(button.closest('[data-finale-entry]').dataset.finaleEntry));return;
