@@ -1177,34 +1177,46 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
 .fau-final-look{display:grid;grid-template-columns:minmax(70px,26%) minmax(0,1fr);gap:.8rem}
 .fau-final-look img{width:100%;aspect-ratio:3/4;object-fit:contain;background:#100d12;border-radius:7px}
 .fau-guest-input{width:min(100%,9rem);min-height:44px}
-.fau-finale-steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.25rem}
-.fau-finale-steps button,.fau-finale-people button{min-height:44px;border:1px solid #d1b3864a;border-radius:7px;padding:.3rem;color:#e5c999;font-size:.75rem}
-.fau-finale-steps button[aria-current=step],.fau-finale-people button[aria-pressed=true]{border-color:#e5c999;background:#d1b386;color:#141017}
-.fau-finale-people{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.25rem}
-.fau-finale-people button{overflow-wrap:anywhere}
+.fau-finale-bar{position:sticky;top:var(--fau-finale-top,7rem);z-index:25;background:#1a151b;border-bottom:1px solid #d1b38680;padding:.35rem .5rem .25rem;box-shadow:0 4px 14px #0d0a1060}
+.fau-finale-filters,.fau-finale-progress{display:flex;align-items:center;gap:.4rem;justify-content:space-between}
+.fau-finale-filters>*{min-width:0}
+.fau-finale-filters select{min-height:38px;background:#241d26;border:1px solid #d1b38666;border-radius:6px;color:#f0ddba;padding:.25rem;font-size:.8rem;flex:1}
+.fau-finale-filters select[hidden]{display:none}
+.fau-finale-bar button,.fau-finale-entry [data-action=finale-collapse]{min-height:38px;color:#f0ddba;font-size:.75rem;padding:.2rem .3rem;text-decoration:underline;text-underline-offset:.15em}
+.fau-finale-bar button:disabled{opacity:.5}
+.fau-finale-progress{font-size:.72rem;min-height:19px;color:#dfd0c1}
+.fau-finale-bar progress{display:block;width:100%;height:4px;accent-color:#d1b386}
+.fau-finale-bar [role=alert]:empty{display:none}
+.fau-finale-entry,.fau-finale-footer{scroll-margin-top:calc(var(--fau-finale-top,7rem) + var(--fau-finale-bar-height,5rem) + .5rem)}
+.fau-finale-entry{border-bottom:1px solid #d1b38660}
+.fau-finale-entry [hidden]{display:none!important}
+.fau-finale-entry header{display:flex;justify-content:space-between;gap:.5rem;align-items:flex-start}
+.fau-finale-entry header>div{min-width:0}
+.fau-finale-entry header aside{flex:none;text-align:right;font-size:.72rem;color:#dfd0c1}
+.fau-finale-entry [data-finale-status][data-complete=true]{color:#beddb9}
 .fau-finale-advance{width:100%;min-height:48px;border-radius:8px;padding:.7rem 1rem;background:#e5c999;color:#171219;font-weight:700}
 .fau-finale-advance:disabled{opacity:.65}
 .fau-finale-review{border-top:1px solid #d1b38632}
 .fau-finale-review>summary{min-height:44px;padding:.7rem 0;cursor:pointer;color:#e5c999;font-size:.85rem}
-.fau-finale-stage{border-color:#d1b38685;background:linear-gradient(155deg,#30232b,#1c171e 40%);padding:clamp(.8rem,3vw,1.5rem)}
+.fau-finale-stage{background:linear-gradient(155deg,#28202a,transparent 35%);padding:clamp(.75rem,3vw,1.5rem)}
 .fau-finale-stage header h3{font-size:clamp(1.3rem,4.8vw,2rem);line-height:1.2}
 .fau-finale-stage .fau-finale-visual{min-width:0}
 .fau-finale-stage [data-finale-act-layout]{display:grid;gap:1rem}
 .fau-finale-photo-button{position:relative;display:block;width:100%}
 .fau-finale-photo-button span{position:absolute;right:.5rem;bottom:.5rem;padding:.2rem .5rem;border-radius:5px;background:#141217eb;color:#f0ddba}
-.fau-finale-look-photo{width:100%;max-height:min(58dvh,34rem);object-fit:contain;background:#100d12;border-radius:8px}
-#mainView:has(#juryCardsContainer) .fau-finale-stage .fau-jury-scoring .score-slider{height:28px!important}
+.fau-finale-look-photo{width:100%;aspect-ratio:3/4;max-height:min(58dvh,34rem);object-fit:contain;background:#100d12;border-radius:8px}
 .fau-finale-stage .fau-finale-tools{display:flex;flex-wrap:wrap;align-items:center;gap:0 .9rem}
 .fau-finale-tools button{min-height:44px;text-decoration:underline;text-underline-offset:.2em;font-size:.8rem;color:#e5c999}
 @media(min-width:768px){
   .fau-finale-stage [data-finale-act-layout]{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1.25rem;align-items:start}
 }
 @media(prefers-reduced-motion:no-preference){
-  .fau-finale-stage{animation:fau-finale-enter .22s ease-out}
-  @keyframes fau-finale-enter{from{opacity:.78;transform:translateY(4px)}to{opacity:1;transform:none}}
+  .fau-finale-entry [data-finale-body]:not([hidden]){animation:fau-finale-enter .2s ease-out}
+  @keyframes fau-finale-enter{from{opacity:.8}to{opacity:1}}
 }
-.fau-finale-guest-criterion{display:grid;grid-template-columns:minmax(0,1fr) minmax(4.25rem,22%);align-items:center;column-gap:.65rem}
-.fau-finale-guest-criterion input{grid-column:2;grid-row:1/span 2;width:100%;margin:0;padding-inline:.4rem}
+.fau-finale-criterion{display:grid;grid-template-columns:minmax(0,1fr) minmax(4.25rem,22%);align-items:center;column-gap:.65rem}
+.fau-finale-criterion input{grid-column:2;grid-row:1/span 2;width:100%;margin:0;padding-inline:.4rem}
+.fau-finale-criterion input[aria-invalid=true]{border-color:#efa1af}
 .fau-battle-hero{padding:clamp(14px,3vw,24px)}
 .fau-battle-options,.fau-battle-tags{display:flex;flex-wrap:wrap;gap:.4rem}
 .fau-battle-options button{min-height:44px}
@@ -6352,13 +6364,12 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         const beautyJury = globalState.themeId==='theme_beauty_eye';
         const traitorsJury = globalState.themeId==='theme_traitors';
         const finale = fauIsFinale(globalState)?await loadFinale():null;
-        let selectedFinalist=globalState.finalistUids?.[0];
+        const finaleActor=currentUser.uid, finaleRound=String(globalState.rodada);
         const finalistIds=()=>Array.isArray(globalState.finalistUids)?globalState.finalistUids:[];
-        const selectedActs=()=>finale.finaleLooks(looks,selectedFinalist);
         const finalKey=uid=>finale.collectionKey(globalState.rodada,uid);
         const savedFinalScore=key=>finale.finaleScores(evaluations[key]?.nota??evaluations[key]?.notas);
         const savedFinalCollection=key=>savedFinalScore(key)&&finale.finaleCritique(evaluations[key]?.comentAdmin,true);
-        let finaleStep=null, finaleBusy=false, finaleLooksLoaded=false, finaleScoresLoaded=false;
+        let finaleLooksLoaded=false, finaleScoresLoaded=false;
         const finaleFinalists=()=>finalistIds().map(uid=>({
             uid,ate:juryNamesByUid.get(uid)||looks.find(look=>look.uid===uid)?.ate||'Finalista'
         }));
@@ -6549,9 +6560,9 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         `).join('');
     };
 
-    const renderJuryScoring=(key,criteria,isCollection=false)=>{
+    const renderJuryScoring=(key,criteria)=>{
         const saved=evaluations[key];
-        const savedScores=finale?savedFinalScore(key):saved?.nota;
+        const savedScores=saved?.nota;
         const scores=draftScores.get(key)||savedScores||criteria.map(()=>5);
         const comment=draftComments.get(key)??saved?.comentAdmin??'';
         const complete=!!savedScores;
@@ -6561,21 +6572,39 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 <strong class="text-fashion-gold">Total: <span id="tot-${esc(key)}">${scores.reduce((sum,value)=>sum+Number(value),0).toFixed(1)}</span> / 50</strong>
             </div>
             ${fauScoreFields(key,criteria,scores,{closed:scoresClosed()})}
-            ${finale?(isCollection?fauFinalCritiqueField(finale,{key,comment,closed:scoresClosed()}):''):
-                `<label class="block text-sm text-fashion-gold">Crítica para a produção <span class="text-xs text-gray-400">· opcional</span><textarea data-jury-comment="${esc(key)}" rows="3" maxlength="1500" ${scoresClosed()?'readonly':''} class="mt-2 block w-full rounded border border-fashion-700 bg-fashion-950 p-3 text-white">${esc(comment)}</textarea></label>`}
-            ${finale?'':`<button type="button" data-action="save-evaluation" data-look="${esc(key)}" ${scoresClosed()?'disabled':''} class="w-full bg-fashion-gold text-black font-semibold py-2.5 rounded">${scoresClosed()?'Avaliação indisponível':complete?'Atualizar avaliação':'Salvar avaliação'}</button>`}
+            <label class="block text-sm text-fashion-gold">Crítica para a produção <span class="text-xs text-gray-400">· opcional</span><textarea data-jury-comment="${esc(key)}" rows="3" maxlength="1500" ${scoresClosed()?'readonly':''} class="mt-2 block w-full rounded border border-fashion-700 bg-fashion-950 p-3 text-white">${esc(comment)}</textarea></label>
+            <button type="button" data-action="save-evaluation" data-look="${esc(key)}" ${scoresClosed()?'disabled':''} class="w-full bg-fashion-gold text-black font-semibold py-2.5 rounded">${scoresClosed()?'Avaliação indisponível':complete?'Atualizar avaliação':'Salvar avaliação'}</button>
         </div>`;
     };
-    const refreshFinaleNav=()=>{
-        const nav=$('#juryCardsContainer [data-finale-navigation]');
-        if(!nav)return;
-        fauFinaleNavigation(nav,finale,finaleFinalists(),finaleUnits(),finaleStep,finaleUnitComplete,unit=>{
-            const key=finaleUnitKey(unit);
-            return draftScores.has(key)||draftComments.has(key)||(unit.slot===5&&!!savedFinalScore(key)&&!savedFinalCollection(key));
-        });
+    let finaleBoard;
+    const finaleDraftKey=finale?JSON.stringify(['fau-finale-draft',finaleActor,finaleRound]):'';
+    const finaleDrafts=new Map();
+    if(finale)try{
+        for(const [key,draft] of JSON.parse(sessionStorage.getItem(finaleDraftKey)||'[]')){
+            if(draft?.scores?.length===5&&typeof draft.comment==='string')finaleDrafts.set(key,draft);
+        }
+    }catch{}
+    const storeFinaleDrafts=()=>{
+        try{
+            if(finaleDrafts.size)sessionStorage.setItem(finaleDraftKey,JSON.stringify([...finaleDrafts]));
+            else sessionStorage.removeItem(finaleDraftKey);
+        }catch{}
     };
-    const renderFinaleJury=container=>{
-        if(finaleBusy)return;
+    const finaleAutosave=finale?fauFinaleAutosave(async()=>{
+        if(scoresClosed()||auth.currentUser?.uid!==finaleActor||String(globalState.rodada)!==finaleRound)return;
+        let failure;
+        for(const unit of finaleUnits()){
+            const key=finaleUnitKey(unit), draft=finaleDrafts.get(key);
+            if(!unit.eligible||!draft||!finale.finaleScores(draft.scores)||
+                (unit.slot===5&&!finale.finaleCritique(draft.comment,true)))continue;
+            try{
+                await saveSingleEvaluation(key,{...draft,unit});
+                if(finaleDrafts.get(key)===draft){finaleDrafts.delete(key);storeFinaleDrafts();}
+            }catch(error){failure??=error;}
+        }
+        if(failure)throw failure;
+    },()=>finaleBoard?.refresh()):null;
+    const renderFinaleJury=(container,repaint)=>{
         const finalists=finaleFinalists();
         if(finalists.length!==3||new Set(finalists.map(({uid})=>uid)).size!==3){
             container.textContent='Aguardando a confirmação dos três finalistas oficiais.';
@@ -6585,30 +6614,28 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             container.textContent='Carregando suas avaliações…';
             return;
         }
-        const units=finaleUnits();
-        if(finaleStep===null)finaleStep=finale.nextFinaleEvaluation(units,finaleUnitComplete);
-        const unit=units[finaleStep];
-        const navigation='<div data-finale-navigation></div>';
-        if(!unit){
-            container.innerHTML=navigation+`<section class="fau-final-card space-y-3">
-                ${fauFinaleEvaluationHeading('Avaliações concluídas')}
-                <p>As 15 avaliações foram salvas. Use a navegação acima para consultar suas notas.</p>
-                <div class="fau-finale-tools">${fauFinalePreviousButton(-1,'Revisar última avaliação')}</div>
-            </section>`;
-        }else{
-            selectedFinalist=unit.uid;
-            const collection=unit.slot===5;
-            const key=finaleUnitKey(unit);
-            container.innerHTML=navigation+fauFinaleAssessment(finale,{
-                unit,name:finalists.find(({uid})=>uid===unit.uid).ate,looks:selectedActs(),
-                scoring:unit.eligible?renderJuryScoring(key,collection?finale.collectionCriteria:finale.lookCriteria,collection):'',
-                advance:unit.eligible&&!scoresClosed()?fauFinaleAdvanceButton(`data-action="save-evaluation" data-look="${esc(key)}"`):'',
-                tools:fauFinalePreviousButton(finaleStep)
-            });
+        if(finaleBoard){
+            if(repaint||!container.querySelector('[data-finale-bar]'))finaleBoard.paint();
+            else finaleBoard.refresh({syncInputs:true});
+            return;
         }
-        refreshFinaleNav();
+        finaleBoard=fauFinaleList(container,finale,{
+            model:()=>({finalists:finaleFinalists(),units:finaleUnits(),looks,locked:scoresClosed()}),
+            read:unit=>{
+                const key=finaleUnitKey(unit), draft=finaleDrafts.get(key);
+                return {scores:draft?.scores||savedFinalScore(key)||Array(5).fill(null),
+                    comment:draft?.comment??evaluations[key]?.comentAdmin??'',
+                    complete:finaleUnitComplete(unit),dirty:!!draft};
+            },
+            change:(unit,_index,scores,comment)=>{
+                finaleDrafts.set(finaleUnitKey(unit),{scores,comment});
+                storeFinaleDrafts();
+            },
+            autosave:finaleAutosave
+        });
+        if(finaleDrafts.size)finaleAutosave.schedule();
     };
-    const refreshJuryUI = () => {
+    const refreshJuryUI = (repaint=false) => {
             if(!$('#juryMatrixContainer').classList.contains('hidden'))renderJuryMatrix();
             if (!juryCanViewLooks()) {
                 const cards=$('#juryCardsContainer');
@@ -6619,7 +6646,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 return;
             }
             const container = $('#juryCardsContainer');
-            if(finale){renderFinaleJury(container);return;}
+            if(finale){renderFinaleJury(container,repaint);return;}
             const expected=looks.length;
             const completed=looks.filter(l=>!!evaluations[l.id]).length;
             const progressText=$('#fauJuryProgressText'),progressBar=$('#fauJuryProgressBar');
@@ -6692,12 +6719,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         };
 
         $('#mainView').oninput = e => {
-            if(e.target.dataset.juryComment){
-                const key=e.target.dataset.juryComment;
-                const firstEdit=!draftComments.has(key);
-                draftComments.set(key,e.target.value);
-                if(finale&&firstEdit)refreshFinaleNav();
-            }
+            if(finale)return;
+            if(e.target.dataset.juryComment)draftComments.set(e.target.dataset.juryComment,e.target.value);
             if (e.target.classList.contains('score-slider')) {
                 const lId = e.target.dataset.lookId;
                 const idx = e.target.dataset.idx;
@@ -6706,9 +6729,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 const sliders = [...document.querySelectorAll(`.score-slider[data-look-id="${lId}"]`)];
                 const sum = sliders.reduce((acc, curr) => acc + Number(curr.value), 0);
                 $(`#tot-${lId}`).textContent = sum.toFixed(1);
-                const firstEdit=!draftScores.has(lId);
                 draftScores.set(lId,sliders.map(s=>Number(s.value)));
-                if(finale&&firstEdit)refreshFinaleNav();
                 if(!$('#juryMatrixContainer').classList.contains('hidden'))renderJuryMatrix();
             }
         };
@@ -6719,42 +6740,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const act = btn.dataset.action;
             const lookId = btn.dataset.look;
 
-            if(finale){
-                if(finaleBusy)return;
-                const units=finaleUnits();
-                const destination=fauFinaleNavigationTarget(finale,btn,units,finaleStep,finaleUnitComplete);
-                if(destination!==undefined){
-                    finaleStep=destination;
-                    refreshJuryUI();
-                    fauFocusFinaleStep($('#juryCardsContainer'));
-                    return;
-                }
-                if(act==='save-evaluation'){
-                    const current=finaleStep;
-                    const container=$('#juryCardsContainer');
-                    finaleBusy=true;
-                    btn.disabled=true;
-                    const controls=[...container.querySelectorAll('input:enabled, textarea:not([readonly])')];
-                    try{
-                        const pending=saveSingleEvaluation(lookId);
-                        controls.forEach(control=>{
-                            control.disabled=control.tagName==='INPUT';
-                            control.readOnly=control.tagName==='TEXTAREA';
-                        });
-                        await pending;
-                    }finally{
-                        finaleBusy=false;
-                        btn.disabled=false;
-                        controls.forEach(control=>{control.disabled=false;control.readOnly=false;});
-                    }
-                    if(!container.isConnected)return;
-                    finaleStep=finale.nextFinaleEvaluation(finaleUnits(),finaleUnitComplete,current);
-                    refreshJuryUI();
-                    fauFocusFinaleStep(container);
-                    showToast('Avaliação salva com sucesso.');
-                    return;
-                }
-            }
+            if(finale)return;
             if(act==='jury-compare'){const panel=btn.closest('.fau-jury-compare');panel.querySelector('.fau-jury-compare-grid').dataset.mode=btn.dataset.mode;panel.querySelectorAll('[data-mode][data-action="jury-compare"]').forEach(b=>b.setAttribute('aria-pressed',String(b===btn)));return;}
             if(act==='jury-enlarge'){fauOpenEvaluationPhoto(btn);return;}
             if(act==='jury-jump'){document.querySelector('[data-jury-section="'+Number(btn.dataset.slot)+'"]')?.scrollIntoView({behavior:'smooth',block:'start'});return;}
@@ -6767,31 +6753,29 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             }
         });
 
-        const saveSingleEvaluation = async lookId => {
+        const saveSingleEvaluation = async (lookId,draft) => {
             if(scoresClosed())throw new Error(juryStatus());
             if(globalState.themeId==='theme_next_supreme' && !looks.some(l=>l.id===lookId)) throw new Error('Apenas a Suprema vencedora pode ser avaliada.');
-            const isCollection=finale&&lookId===finalKey(selectedFinalist);
-            const actLooks=finale?selectedActs():[];
+            const unit=draft?.unit;
+            const isCollection=unit?.slot===5;
+            const actLooks=isCollection?finale.finaleLooks(looks,unit.uid):[];
             const targetLook = isCollection
-                ? {uid:selectedFinalist,rodada:globalState.rodada,ate:juryNamesByUid.get(selectedFinalist)}
-                : (finale?actLooks.filter(Boolean):looks).find(l => l.id === lookId);
+                ? {uid:unit.uid,rodada:finaleRound,ate:juryNamesByUid.get(unit.uid)}
+                : looks.find(l=>l.id===lookId&&(unit?l.uid===unit.uid:true));
             if(isCollection&&!actLooks.every(Boolean))throw new Error('A coleção precisa dos quatro atos.');
             if(!targetLook)throw new Error('Look não encontrado nesta rodada.');
-            const sliders = [...document.querySelectorAll(`.score-slider[data-look-id="${lookId}"]`)];
-            const scores = sliders.map(s => Number(s.value));
+            const scores = draft?.scores??[...document.querySelectorAll(`.score-slider[data-look-id="${lookId}"]`)].map(s=>Number(s.value));
             if(scores.length!==5||scores.some(n=>!Number.isFinite(n)||n<0||n>10))throw new Error('Confira as cinco notas (0 a 10).');
             if(finale&&!finale.finaleScores(scores))throw new Error('Use notas de 0 a 10 com até uma casa decimal.');
             const totalSum = finale?finale.finaleEvaluationTotal(scores):Number(scores.reduce((a, b) => a + b, 0).toFixed(1));
-            const commentDraft=draftComments.get(lookId);
+            const commentDraft=draft?.comment??draftComments.get(lookId);
             const critiqueInput=commentDraft??evaluations[lookId]?.comentAdmin??'';
             const commentAdmin=finale?(isCollection?finale.finaleCritique(critiqueInput,true):''):String(critiqueInput).trim();
-            if(commentAdmin===null){
-                document.getElementById(`fau-final-critique-official-${lookId}`)?.focus();
-                throw new Error('Preencha The Final Critique com até 1500 caracteres antes de salvar a coleção.');
-            }
+            if(commentAdmin===null)throw new Error('Preencha The Final Critique com até 1500 caracteres antes de salvar a coleção.');
             if(!finale&&commentAdmin.length>1500)throw new Error('A crítica deve ter até 1500 caracteres.');
 
-            const jurorUid=currentUser.uid;
+            const jurorUid=finale?finaleActor:currentUser.uid;
+            const jurorName=currentUser.nomeJurado||currentUser.ate;
             const scoreRef=db.doc(`avaliacoes/${lookId}_${jurorUid}`);
             await db.runTransaction(async tx=>{
               const state=(await tx.get(db.doc('config/estado'))).data()||{};
@@ -6831,7 +6815,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 alvoAte: targetLook.ate||targetLook.uid,
                 rodada: targetLook.rodada,
                 jurado: currentUser.uid,
-                juradoNome: currentUser.nomeJurado||currentUser.ate,
+                juradoNome: jurorName,
                 nota: scores,
                 total: totalSum,
                 t: now(),
@@ -6846,6 +6830,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 await db.doc(`avaliacoes_resumo/${sn.id}`).set({ look: dv.look ?? lookId, alvo: dv.alvo || null, ate: dv.alvoAte || '', rodada: dv.rodada || null, jurado: currentUser.uid, total: dv.total });
             } catch (e) { console.warn('[resumo]', e); }
             evaluations[lookId]={...(evaluations[lookId]||{}),nota:scores,total:totalSum,comentAdmin:commentAdmin};
+            if(finale)return;
             draftScores.delete(lookId);
             if(draftComments.get(lookId)===commentDraft)draftComments.delete(lookId);
             refreshJuryUI();
@@ -6873,14 +6858,14 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 ? supremeAllJuryLooks.filter(l=>supremeLookSelected(slots,l))
                 : supremeAllJuryLooks;
             looks=sortJuryLooks(beautyJury?looks.filter(l=>Number(l.slot||1)===1||beautySecondOpen()):looks);
-            refreshJuryUI();
+            refreshJuryUI(true);
         };
         // Sincroniza renomeações do ADM em tempo real, inclusive em looks antigos.
         // O UID permanece a chave de relacionamento de notas e submissões.
         if(juryCanViewLooks()) sub(db.collection('perfis').where('role','==','estilista'), snap => {
             juryNamesByUid = new Map(snap.docs.map(d => [String(d.id), d.data().ate || d.data().nome || d.data().name]).filter(x => x[1]));
             looks=sortJuryLooks(looks);
-            refreshJuryUI();
+            refreshJuryUI(true);
         });
         if(juryCanViewLooks() && globalState.themeId==='w02_new_form') sub(db.collection('fashion_mutations').where('round','==',String(globalState.rodada)),snap=>{
             week02Mutations=new Map(snap.docs.map(d=>[String(d.data().uid),d.data()]));
@@ -7833,7 +7818,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         dialog.className='fau-jury-compare-dialog';
         dialog.setAttribute('aria-label','Fotografia ampliada');
         const image=document.createElement('img');
-        image.src=button.dataset.src;
+        const thumbnail=button.querySelector('img');
+        image.src=button.dataset.src||thumbnail?.currentSrc||thumbnail?.src;
         image.alt=button.getAttribute('aria-label')||'Look';
         const close=document.createElement('button');
         close.type='button';
@@ -7847,54 +7833,207 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
     };
     const fauFinaleGallery=(finale,looks,interactive=false)=>
         `<div class="grid grid-cols-2 md:grid-cols-4 gap-2">${looks.map((look,i)=>`<figure class="min-w-0 rounded border border-fashion-700 overflow-hidden">
-            ${look?(interactive?`<button type="button" class="block w-full" data-action="jury-enlarge" data-src="${esc(look.url)}" aria-label="Ampliar ${esc(look.titulo||'look')}">`:'')+
-            `<img src="${esc(look.url)}" alt="${esc(look.titulo||'Look')}" class="w-full aspect-[3/4] object-contain bg-fashion-950" loading="lazy">`+(interactive?'</button>':''):''}
+            ${look?(interactive?`<button type="button" class="block w-full" data-action="jury-enlarge" aria-label="Ampliar ${esc(look.titulo||'look')}">`:'')+
+            `<img src="${esc(look.url)}" alt="${esc(look.titulo||'Look')}" class="w-full aspect-[3/4] object-contain bg-fashion-950" loading="lazy" decoding="async">`+(interactive?'</button>':''):''}
             <figcaption class="p-2 text-xs text-gray-300 break-words"><strong class="block text-fashion-gold">Act ${finale.acts[i].number} · ${esc(finale.acts[i].chapter)}</strong>${look?esc(look.titulo||'Sem título'):'Entrega pendente'}</figcaption>
         </figure>`).join('')}</div>`;
-    const fauFinaleNavigation=(host,finale,finalists,units,selected,complete,started)=>{
-        const unit=units[selected];
-        const status=(item,index)=>started(item,index)?'Em andamento':complete(item,index)?'Concluída':item.eligible?'Pendente':'Entrega pendente';
-        const count=units.filter(complete).length;
-        const reviewOpen=host.querySelector('details')?.open;
-        host.innerHTML=`<section class="fau-final-card space-y-1" aria-label="Progresso da avaliação">
-            <div class="flex flex-wrap justify-between gap-x-2 text-sm"><strong class="text-fashion-gold">Grand Finale</strong><span>${count}/${units.length} avaliações concluídas</span></div>
-            <progress max="${units.length}" value="${count}" aria-label="Progresso geral"></progress>
-            ${unit?`<p class="text-xs text-gray-300" role="status">${status(unit,selected)} · Etapa ${unit.slot} de 5 deste Designer</p>`:''}
-            <details class="fau-finale-review" ${reviewOpen?'open':''}>
-            <summary>Escolher finalista ou ato</summary>
-            <nav class="fau-finale-people" aria-label="Finalistas">${finalists.map(({uid,ate},index)=>`<button type="button" data-action="finale-designer" data-index="${index}" aria-pressed="${unit?.uid===uid}">${esc(ate)} <span class="block">${units.filter((item,i)=>item.uid===uid&&complete(item,i)).length}/5</span></button>`).join('')}</nav>
-            ${unit?`<nav class="fau-finale-steps mt-2" aria-label="Avaliações do finalista">${units.map((item,index)=>{
-                if(item.uid!==unit.uid)return '';
-                const short=finale.acts[item.slot-1]?.number||'Coleção';
-                const label=finale.acts[item.slot-1]?'Act '+short:'The Collection';
-                const state=status(item,index);
-                const mark=state==='Concluída'?'✓':state==='Em andamento'?'◐':'○';
-                return `<button type="button" data-action="finale-step" data-index="${index}" ${index===selected?'aria-current="step"':''} aria-label="${label} · ${state}">${short} <span aria-hidden="true">${mark}</span></button>`;
-            }).join('')}</nav>`:''}
-            </details>
-        </section>`;
+    const fauFinaleAutosave=(write,refresh,delay=800)=>{
+        let timer, queue=Promise.resolve(true), saving=false, saved=false, error='';
+        const flush=()=>{
+            clearTimeout(timer);
+            queue=queue.then(async()=>{
+                saving=true;
+                error='';
+                refresh();
+                try{await write();saved=true;return true;}
+                catch(err){error=err.message||'Falha ao salvar.';return false;}
+                finally{saving=false;refresh();}
+            });
+            return queue;
+        };
+        return {
+            flush,
+            schedule:()=>{clearTimeout(timer);timer=setTimeout(flush,delay);},
+            status:()=>({saving,saved,error})
+        };
     };
-    const fauFinaleNavigationTarget=(finale,button,units,selected,complete)=>{
-        const index=Number(button.dataset.index);
-        switch(button.dataset.action){
-            case 'finale-designer':{
-                const start=index*5;
-                const group=units.slice(start,start+5);
-                const next=finale.nextFinaleEvaluation(group,(unit,i)=>complete(unit,start+i));
-                return start+Math.max(0,next);
+    const fauFinaleInputValue=input=>input.value===''?(input.validity.badInput?'inválido':null):Number(input.value);
+    const fauFinaleValueValid=(finale,value)=>value===null||!!finale.finaleScores(Array(5).fill(value));
+    const fauFinaleList=(root,finale,{model,read,change,autosave,footer,action})=>{
+        let mode='all', designer=0, act=1;
+        let footerMarkup='';
+        const collapsed=new Set();
+        const identity=unit=>JSON.stringify([unit.uid,unit.slot,unit.look]);
+        const toolbar=()=>{
+            const nav=document.getElementById('navContainer')?.parentElement;
+            const header=document.querySelector('body > header');
+            const top=(header?.offsetHeight||0)+(nav?.offsetHeight||0);
+            root.style.setProperty('--fau-finale-top',top+'px');
+            root.style.setProperty('--fau-finale-bar-height',(root.querySelector('[data-finale-bar]')?.offsetHeight||0)+'px');
+        };
+        const observer=new ResizeObserver(toolbar);
+        const nav=document.getElementById('navContainer')?.parentElement;
+        const header=document.querySelector('body > header');
+        if(nav)observer.observe(nav);
+        if(header)observer.observe(header);
+        unsubsTab.push(()=>observer.disconnect());
+        const pending=(unit,index)=>{
+            const {complete,dirty}=read(unit,index);
+            return unit.eligible&&(!complete||dirty);
+        };
+        const cards=()=>[...root.querySelectorAll('[data-finale-entry]')];
+        const jump=card=>{
+            if(!card)return;
+            card.scrollIntoView({block:'start'});
+            card.querySelector('h3')?.focus({preventScroll:true});
+        };
+        const refresh=({syncInputs=false}={})=>{
+            if(!root.isConnected||!root.querySelector('[data-finale-bar]'))return;
+            const {units,locked}=model();
+            const {saving,saved,error}=autosave.status();
+            const done=units.filter((unit,i)=>read(unit,i).complete).length;
+            root.querySelector('progress').value=done;
+            root.querySelector('[data-finale-count]').textContent=`${done}/${units.length} concluídas`;
+            root.querySelector('[data-finale-save-state]').textContent=locked?'Somente leitura':saving?'Salvando…':
+                error?'Falha ao salvar':units.some((unit,i)=>read(unit,i).dirty)?'Alterações pendentes':saved?'Salvo automaticamente':'';
+            root.querySelector('[data-action="finale-retry"]').hidden=!error||locked;
+            root.querySelector('[data-finale-error]').textContent=error;
+            root.querySelector('[data-action="finale-pending"]').disabled=!units.some(pending);
+            for(const card of cards()){
+                const index=Number(card.dataset.finaleEntry), unit=units[index];
+                const {scores,comment,complete,dirty}=read(unit,index);
+                const status=card.querySelector('[data-finale-status]');
+                const started=dirty||scores.some(value=>value!==null)||comment.trim();
+                const total=finale.finaleScores(scores);
+                const needsCritique=!footer&&unit.slot===5&&total&&!finale.finaleCritique(comment,true);
+                status.textContent=!unit.eligible?'Entrega pendente':complete&&!dirty?'Concluída':
+                    needsCritique?'Crítica pendente':started?'Em preenchimento':'Pendente';
+                status.dataset.complete=String(complete&&!dirty);
+                card.querySelector('[data-finale-total]').textContent=total?finale.finaleEvaluationTotal(total).toFixed(1)+' / 50':'— / 50';
+                const fold=card.querySelector('[data-action="finale-collapse"]');
+                fold.hidden=!complete||dirty;
+                if(fold.hidden&&collapsed.delete(identity(unit)))setCollapsed(card,false);
+                if(syncInputs&&!dirty){
+                    card.querySelectorAll('[data-finale-score]').forEach(input=>{
+                        if(input!==document.activeElement)input.value=scores[Number(input.dataset.idx)]??'';
+                    });
+                    const critique=card.querySelector('textarea');
+                    if(critique&&critique!==document.activeElement)critique.value=comment;
+                }
             }
-            case 'finale-step':return index;
-            case 'finale-back':return selected===-1?units.length-1:selected-1;
-            default:return undefined;
-        }
+            if(footer){
+                const target=root.querySelector('[data-finale-footer]');
+                const review=target.querySelector('details');
+                const markup=footer();
+                if(footerMarkup!==markup){
+                    footerMarkup=markup;
+                    target.innerHTML=markup;
+                    if(review?.open){const next=target.querySelector('details');if(next)next.open=true;}
+                }
+            }
+            toolbar();
+        };
+        const setCollapsed=(card,hide)=>{
+            const button=card.querySelector('[data-action="finale-collapse"]');
+            card.querySelector('[data-finale-body]').hidden=hide;
+            button.textContent=hide?'Expandir':'Recolher';
+            button.setAttribute('aria-expanded',String(!hide));
+        };
+        const paint=()=>{
+            const {finalists,units,looks,locked}=model();
+            footerMarkup='';
+            const entries=units.map((unit,index)=>({unit,index})).filter(({unit})=>{
+                if(mode==='designer')return unit.uid===finalists[designer]?.uid;
+                if(mode==='act')return unit.slot===act;
+                return mode!=='collections'||unit.slot===5;
+            });
+            root.innerHTML=`<section class="fau-finale-bar" data-finale-bar aria-label="Navegação da avaliação">
+                <div class="fau-finale-filters">
+                    <select data-finale-filter="mode" aria-label="Modo de visualização">
+                        ${[['all','Todos'],['designer','Por Designer'],['act','Por ato'],['collections','Coleções']].map(([id,label])=>`<option value="${id}" ${mode===id?'selected':''}>${label}</option>`).join('')}
+                    </select>
+                    <select data-finale-filter="designer" aria-label="Escolher Designer" ${mode==='designer'?'':'hidden'}>
+                        ${finalists.map(({ate},i)=>`<option value="${i}" ${designer===i?'selected':''}>${esc(ate)}</option>`).join('')}
+                    </select>
+                    <select data-finale-filter="act" aria-label="Escolher ato" ${mode==='act'?'':'hidden'}>
+                        ${finale.acts.map(({slot,number})=>`<option value="${slot}" ${act===slot?'selected':''}>Act ${number}</option>`).join('')}
+                    </select>
+                    <button type="button" data-action="finale-pending" aria-label="Próxima avaliação pendente">Pendente ↓</button>
+                </div>
+                <div class="fau-finale-progress"><span data-finale-count></span><span data-finale-save-state role="status"></span>
+                    <button type="button" data-action="finale-retry" hidden>Tentar salvar</button>
+                    ${footer?'<button type="button" data-action="finale-review">Boletim</button>':''}
+                </div>
+                <progress max="${units.length}" aria-label="Avaliações concluídas"></progress>
+                <p class="text-xs text-red-200" role="alert" data-finale-error></p>
+            </section>
+            <div data-finale-stream>${entries.map(({unit,index})=>{
+                const name=finalists.find(({uid})=>uid===unit.uid).ate;
+                const {scores,comment}=read(unit,index);
+                return fauFinaleAssessment(finale,{unit,index,name,looks:finale.finaleLooks(looks,unit.uid),scores,comment,locked,guest:!!footer});
+            }).join('')}</div>
+            ${footer?'<section class="fau-finale-footer fau-final-card" data-finale-footer tabindex="-1"></section>':''}`;
+            observer.disconnect();
+            if(nav)observer.observe(nav);
+            if(header)observer.observe(header);
+            observer.observe(root.querySelector('[data-finale-bar]'));
+            cards().forEach(card=>setCollapsed(card,collapsed.has(identity(units[Number(card.dataset.finaleEntry)]))));
+            refresh();
+        };
+        root.oninput=event=>{
+            const input=event.target, card=input.closest('[data-finale-entry]');
+            if(!card||!input.matches('[data-finale-score],textarea')||model().locked)return;
+            const index=Number(card.dataset.finaleEntry), unit=model().units[index];
+            const {scores,comment}=read(unit,index);
+            const updated=scores.slice();
+            if(input.matches('[data-finale-score]')){
+                const value=fauFinaleInputValue(input);
+                updated[Number(input.dataset.idx)]=value;
+                input.setAttribute('aria-invalid',String(!fauFinaleValueValid(finale,value)));
+            }
+            change(unit,index,updated,input.matches('textarea')?input.value:comment);
+            autosave.schedule();
+            refresh();
+        };
+        root.onchange=event=>{
+            const filter=event.target.dataset.finaleFilter;
+            if(!filter)return;
+            if(filter==='mode')mode=event.target.value;
+            if(filter==='designer')designer=Number(event.target.value);
+            if(filter==='act')act=Number(event.target.value);
+            paint();
+            root.querySelector(`[data-finale-filter="${filter}"]`)?.focus({preventScroll:true});
+            cards()[0]?.scrollIntoView({block:'start'});
+        };
+        root.onclick=safeExec(async event=>{
+            const button=event.target.closest('button[data-action]');
+            if(!button)return;
+            const {units}=model();
+            switch(button.dataset.action){
+                case 'jury-enlarge':fauOpenEvaluationPhoto(button);return;
+                case 'finale-collapse':{
+                    const card=button.closest('[data-finale-entry]');
+                    const key=identity(units[Number(card.dataset.finaleEntry)]);
+                    const hide=!collapsed.has(key);
+                    if(hide)collapsed.add(key);else collapsed.delete(key);
+                    setCollapsed(card,hide);
+                    return;
+                }
+                case 'finale-pending':{
+                    let candidates=cards().filter(card=>{const i=Number(card.dataset.finaleEntry);return pending(units[i],i);});
+                    if(!candidates.length){mode='all';paint();candidates=cards().filter(card=>{const i=Number(card.dataset.finaleEntry);return pending(units[i],i);});}
+                    const barBottom=root.querySelector('[data-finale-bar]').getBoundingClientRect().bottom;
+                    jump(candidates.find(card=>card.getBoundingClientRect().top>barBottom+20)||candidates[0]);
+                    return;
+                }
+                case 'finale-retry':await autosave.flush();return;
+                case 'finale-review':root.querySelector('[data-finale-footer]')?.scrollIntoView({block:'start'});root.querySelector('[data-finale-footer]')?.focus({preventScroll:true});return;
+                default:await action?.(button.dataset.action);
+            }
+        });
+        paint();
+        return {paint,refresh};
     };
-    const fauFocusFinaleStep=root=>{
-        const heading=root.querySelector('[data-finale-focus]');
-        heading?.focus({preventScroll:true});
-        heading?.scrollIntoView({block:'start'});
-    };
-    const fauFinaleEvaluationHeading=title=>
-        `<h3 data-finale-focus tabindex="-1" class="scroll-mt-24 font-cinzel text-fashion-gold text-lg">${esc(title)}</h3>`;
     const fauFinaleEvaluationVisual=(finale,looks,slot)=>{
         if(slot===5)return `${fauFinaleGallery(finale,looks,true)}
             <details class="fau-final-panel">
@@ -7903,41 +8042,45 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             </details>`;
         const look=looks[slot-1];
         if(!look)return '';
-        return `<button type="button" class="fau-finale-photo-button" data-action="jury-enlarge" data-src="${esc(look.url)}" aria-label="Ampliar ${esc(look.titulo||'look')}">
-            <img src="${esc(look.url)}" alt="${esc(look.titulo||'Look')}" class="fau-finale-look-photo">
+        return `<button type="button" class="fau-finale-photo-button" data-action="jury-enlarge" aria-label="Ampliar ${esc(look.titulo||'look')}">
+            <img src="${esc(look.url)}" alt="${esc(look.titulo||'Look')}" class="fau-finale-look-photo" loading="lazy" decoding="async">
             <span aria-hidden="true">↗</span>
             </button>
             <h4 class="font-semibold break-words">${esc(look.titulo||'Sem título')}</h4>
             <details class="fau-final-panel"><summary>Ler conceito</summary><p class="text-sm whitespace-pre-wrap">${esc(look.mem||'Sem conceito')}</p></details>`;
     };
-    const fauFinaleAssessment=(finale,{unit,name,looks,scoring,advance,tools})=>{
+    const fauFinaleAssessment=(finale,{unit,index,name,looks,scores,comment,locked,guest})=>{
         const act=finale.acts[unit.slot-1];
         const visual=fauFinaleEvaluationVisual(finale,looks,unit.slot);
-        return `<section class="fau-final-card fau-finale-stage space-y-4">
+        return `<article class="fau-finale-stage fau-finale-entry space-y-3" data-finale-entry="${index}">
             <header>
-                <p class="text-xs uppercase tracking-wider text-fashion-gold">${act?`Act ${act.number} · ${esc(act.format)}`:'Avaliação da coleção'}</p>
-                <h3 data-finale-focus tabindex="-1" class="scroll-mt-24 font-cinzel text-fashion-gold">${act?esc(act.title):'The Collection'}</h3>
-                <p class="text-sm text-gray-300">${act?`${esc(name)} · ${esc(act.chapter)}`:`Coleção de ${esc(name)}`}</p>
+                <div>
+                    <p class="text-xs uppercase tracking-wider text-fashion-gold">${act?`Act ${act.number} · ${esc(act.format)}`:'Avaliação da coleção'}</p>
+                    <h3 tabindex="-1" class="font-cinzel text-fashion-gold">${act?esc(act.title):'The Collection'}</h3>
+                    <p class="text-sm text-gray-300">${act?`${esc(name)} · ${esc(act.chapter)}`:`Coleção de ${esc(name)}`}</p>
+                </div>
+                <aside>
+                    <p data-finale-total></p><p data-finale-status></p>
+                    <button type="button" data-action="finale-collapse" aria-controls="fau-finale-body-${index}" hidden>Recolher</button>
+                </aside>
             </header>
-            <div ${act?'data-finale-act-layout':'class="space-y-4"'}>
+            <div id="fau-finale-body-${index}" data-finale-body ${act?'data-finale-act-layout':'class="space-y-3"'}>
                 ${visual?`<div class="fau-finale-visual space-y-2">${visual}</div>`:''}
-                <div class="space-y-3">${unit.eligible?scoring:'<p class="text-sm text-gray-300">Aguardando a entrega para liberar esta avaliação.</p>'}
-                    ${advance}
-                    ${tools?`<div class="fau-finale-tools">${tools}</div>`:''}
+                <div class="space-y-3">
+                    ${unit.eligible?`<p class="text-sm font-semibold text-fashion-gold border-b border-fashion-700 pb-2">Notas de 0 a 10 · até uma casa decimal</p>
+                        ${fauScoreFields('finale-'+index,act?finale.lookCriteria:finale.collectionCriteria,scores,{closed:locked,numeric:true})}
+                        ${act?'':fauFinalCritiqueField(finale,{key:index,comment,closed:locked,guest})}`
+                        :'<p class="text-sm text-gray-300">Aguardando a entrega para liberar esta avaliação.</p>'}
                 </div>
             </div>
-        </section>`;
+        </article>`;
     };
-    const fauFinalePreviousButton=(selected,label='Voltar')=>selected!==0
-        ?`<button type="button" data-action="finale-back">${label}</button>`:'';
-    const fauFinaleAdvanceButton=attributes=>
-        `<button type="button" ${attributes} class="fau-finale-advance">Salvar e avançar</button>`;
-    const fauScoreFields=(key,criteria,scores,{closed=false,guest=false}={})=>criteria.map(([label,description],i)=>`<div class="${guest?'fau-finale-guest-criterion':'space-y-1'}">
-        <label class="flex justify-between gap-2 text-gray-300" for="score-${esc(key)}-${i}">${esc(label)}${guest?'':`<span class="font-mono text-fashion-gold font-bold" id="val-${esc(key)}-${i}">${Number(scores[i]).toFixed(1)}</span>`}</label>
+    const fauScoreFields=(key,criteria,scores,{closed=false,numeric=false}={})=>criteria.map(([label,description],i)=>`<div class="${numeric?'fau-finale-criterion':'space-y-1'}">
+        <label class="flex justify-between gap-2 text-gray-300" for="score-${esc(key)}-${i}">${esc(label)}${numeric?'':`<span class="font-mono text-fashion-gold font-bold" id="val-${esc(key)}-${i}">${Number(scores[i]).toFixed(1)}</span>`}</label>
         ${description?`<p id="criterion-${esc(key)}-${i}" class="text-gray-400">${esc(description)}</p>`:''}
-        <input id="score-${esc(key)}-${i}" type="${guest?'number':'range'}" min="0" max="10" step="0.1" value="${guest?scores[i]??'':Number(scores[i])}"
-            ${description?`aria-describedby="criterion-${esc(key)}-${i}"`:''} ${guest?`data-guest-unit="${esc(key)}" inputmode="decimal" placeholder="0 a 10"`:`data-look-id="${esc(key)}"`} data-idx="${i}" ${closed?'disabled':''}
-            class="${guest?'fau-guest-input rounded border border-fashion-700 bg-fashion-950 px-3 py-2':'score-slider w-full rounded cursor-pointer'}">
+        <input id="score-${esc(key)}-${i}" type="${numeric?'number':'range'}" min="0" max="10" step="0.1" value="${numeric?esc(scores[i]??''):Number(scores[i])}"
+            ${description?`aria-describedby="criterion-${esc(key)}-${i}"`:''} ${numeric?`data-finale-score inputmode="decimal" placeholder="0 a 10" aria-invalid="${scores[i]!==null&&(!Number.isFinite(scores[i])||scores[i]<0||scores[i]>10||Number(scores[i].toFixed(1))!==scores[i])}"`:`data-look-id="${esc(key)}"`} data-idx="${i}" ${closed?'disabled':''}
+            class="${numeric?'fau-guest-input rounded border border-fashion-700 bg-fashion-950 px-3 py-2':'score-slider w-full rounded cursor-pointer'}">
     </div>`).join('');
 
     const fauFinalCritiqueField=(finale,{key,comment,closed,guest=false})=>{
@@ -7977,127 +8120,76 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 return;
             }
             const units=finale.finaleUnits(panel.finalists,panel.looks);
-            let ballot=panel.ballot;
-            const savedEntry=unit=>ballot?.entries?.find(entry=>entry.uid===unit.uid&&entry.slot===unit.slot&&entry.look===unit.look);
-            let entries=units.map(unit=>{
-                const prior=savedEntry(unit);
-                return prior?{...prior,scores:[...prior.scores],comment:unit.slot===5?prior.comment??'':''}:{uid:unit.uid,slot:unit.slot,look:unit.look,scores:Array(5).fill(null),comment:''};
+            let ballot=panel.ballot, submitting=false;
+            const actor=currentUser.uid;
+            const empty=unit=>({uid:unit.uid,slot:unit.slot,look:unit.look,scores:Array(5).fill(null),comment:''});
+            const savedEntry=unit=>ballot?.entries?.find(entry=>entry.uid===unit.uid&&entry.slot===unit.slot&&entry.look===unit.look)||empty(unit);
+            const entries=units.map(unit=>{
+                const entry=savedEntry(unit);
+                return {...entry,scores:entry.scores.slice(),comment:unit.slot===5?entry.comment??'':''};
             });
-            let reviewing=false, busy=false;
-            const edited=new Set();
-            const labels=[...finale.acts.map(finale.actLabel),'The Collection'];
-            const valid=()=>finale.finaleGuestBallot(entries,units);
-            const complete=unit=>unit.eligible&&!!finale.finaleScores(savedEntry(unit)?.scores);
-            const started=(unit,index)=>unit.eligible&&(edited.has(index)||(!complete(unit,index)&&
-                (entries[index].scores.some(value=>value!==null)||entries[index].comment.trim()!=='')));
-            const allFilled=()=>units.length===15&&units.every((unit,index)=>unit.eligible&&finale.finaleScores(entries[index].scores));
             const locked=()=>!panel.open||ballot?.submitted===true;
-            let selected=finale.nextFinaleEvaluation(units,complete);
-            const refreshNav=()=>{
-                const nav=root.querySelector('[data-finale-navigation]');
-                if(nav)fauFinaleNavigation(nav,finale,panel.finalists,units,selected,complete,started);
-            };
-            const paint=()=>{
-                const unit=units[selected];
-                const reviewButton='<button type="button" data-action="guest-review">Revisar notas</button>';
-                root.innerHTML=`<p class="text-sm text-fashion-gold">${ballot?.submitted?'Boletim definitivo recebido':panel.open?'Avaliações abertas':'Avaliações encerradas'}</p><div data-finale-navigation></div>`+
-                    (reviewing?`<section class="fau-final-card space-y-3">
-                        ${fauFinaleEvaluationHeading('Revise seu boletim')}
-                        ${panel.finalists.map(({ate},index)=>{
-                            const group=entries.slice(index*5,index*5+5);
-                            const filled=group.filter(entry=>finale.finaleScores(entry.scores)).length;
-                            const total=filled===5?group.reduce((sum,entry)=>sum+finale.finaleEvaluationTotal(entry.scores),0).toFixed(1)+' / 250':filled+'/5 avaliações preenchidas';
-                            return `<details class="fau-final-panel"><summary>${esc(ate)} · ${total}</summary>
-                                ${group.map((entry,i)=>`<p class="text-xs mt-2"><strong>${esc(labels[i])}</strong> · ${finale.finaleScores(entry.scores)?entry.scores.join(' · '):'Pendente'}</p>
-                                    ${i===4&&entry.comment.trim()?`<p class="mt-1 text-sm whitespace-pre-wrap break-words">${esc(entry.comment)}</p>`:''}`).join('')}
-                            </details>`;
+            const complete=unit=>unit.eligible&&!!finale.finaleScores(savedEntry(unit).scores);
+            const untouched=(entry,saved)=>entry.scores.every((score,index)=>score===saved.scores[index])&&
+                (entry.comment.trim()===(saved.comment??'').trim());
+            const ready=()=>units.length===15&&units.every((unit,index)=>unit.eligible&&finale.finaleScores(entries[index].scores));
+            const model=()=>({finalists:panel.finalists,units,looks:panel.looks,locked:locked()||submitting});
+            let board;
+            const autosave=fauFinaleAutosave(async()=>{
+                if(locked()||auth.currentUser?.uid!==actor||String(globalState.rodada)!==round)return;
+                const prepared=entries.map((entry,index)=>{
+                    const saved=savedEntry(units[index]);
+                    return {...entry,scores:entry.scores.map((value,i)=>fauFinaleValueValid(finale,value)?value:saved.scores[i])};
+                });
+                const clean=finale.finaleGuestBallot(prepared,units);
+                if(!clean)throw new Error('Confira o boletim antes de salvar.');
+                if(clean.every((entry,index)=>untouched(entry,savedEntry(units[index]))))return;
+                ballot=await fauFinaleRequest('finale-guests',round,'save',{revision:ballot?.revision||0,entries:clean});
+            },()=>board?.refresh(),1500);
+            const labels=[...finale.acts.map(finale.actLabel),'The Collection'];
+            board=fauFinaleList(root,finale,{
+                model,
+                read:(unit,index)=>{
+                    const entry=entries[index];
+                    return {...entry,complete:complete(unit),dirty:!untouched(entry,savedEntry(unit))};
+                },
+                change:(_unit,index,scores,comment)=>{entries[index]={...entries[index],scores,comment};},
+                autosave,
+                footer:()=>`<div class="space-y-2">
+                    <h3 class="font-cinzel text-fashion-gold text-lg">Seu boletim</h3>
+                    ${ballot?.submitted?'<p>Boletim definitivo recebido.</p>':!panel.open?'<p>Avaliações encerradas.</p>':
+                        '<p class="text-sm text-gray-300">As notas são salvas como rascunho. Complete as 15 avaliações e confirme o envio para o boletim contar.</p>'}
+                    <details class="fau-finale-review"><summary>Revisar notas</summary>
+                        ${panel.finalists.map(({ate,uid})=>{
+                            const group=entries.filter(entry=>entry.uid===uid);
+                            const completed=group.filter(entry=>finale.finaleScores(entry.scores));
+                            const total=completed.length===5?completed.reduce((sum,entry)=>sum+finale.finaleEvaluationTotal(entry.scores),0).toFixed(1)+' / 250':completed.length+'/5 preenchidas';
+                            return `<div class="border-t border-fashion-700 py-2"><p class="font-semibold">${esc(ate)} · ${total}</p>
+                                ${group.map((entry,i)=>`<p class="text-xs mt-1"><strong>${esc(labels[i])}</strong> · ${finale.finaleScores(entry.scores)?entry.scores.join(' · '):'Pendente'}</p>`).join('')}
+                            </div>`;
                         }).join('')}
-                        ${locked()?'':`<button type="button" data-action="guest-submit" class="fau-finale-advance" ${allFilled()?'':'disabled'}>Confirmar envio definitivo</button>`}
-                        <div class="fau-finale-tools"><button type="button" data-action="guest-return">Voltar às avaliações</button></div>
-                    </section>`:'');
-                refreshNav();
-                if(reviewing)return;
-                if(!unit){
-                    root.insertAdjacentHTML('beforeend',`<section class="fau-final-card space-y-3">
-                        ${fauFinaleEvaluationHeading(ballot?.submitted?'Avaliações enviadas':'Avaliações concluídas')}
-                        <p>${ballot?.submitted?'Seu boletim definitivo foi recebido.':locked()?'As 15 avaliações foram salvas.':'As 15 avaliações foram salvas. Revise as notas e confirme o envio para que seu boletim seja contabilizado.'}</p>
-                        <button type="button" data-action="guest-review" class="fau-finale-advance">Revisar notas</button>
-                        <div class="fau-finale-tools">${fauFinalePreviousButton(-1,'Revisar última avaliação')}</div>
-                    </section>`);
-                }else{
-                    const {ate}=panel.finalists.find(finalist=>finalist.uid===unit.uid);
-                    const collection=unit.slot===5;
-                    const entry=entries[selected];
-                    root.insertAdjacentHTML('beforeend',fauFinaleAssessment(finale,{
-                        unit,name:ate,looks:finale.finaleLooks(panel.looks,unit.uid),
-                        scoring:unit.eligible?`<p class="text-sm font-semibold text-fashion-gold border-b border-fashion-700 pb-2">Critérios de avaliação · 0 a 10</p>
-                            ${fauScoreFields(selected,collection?finale.collectionCriteria:finale.lookCriteria,entry.scores,{closed:locked(),guest:true})}
-                            ${collection?fauFinalCritiqueField(finale,{key:selected,comment:entry.comment,closed:locked(),guest:true}):''}`:'',
-                        advance:unit.eligible&&!locked()?fauFinaleAdvanceButton('data-action="guest-advance"'):'',
-                        tools:fauFinalePreviousButton(selected)+(locked()?'':'<button type="button" data-action="guest-save">Salvar rascunho</button>')+reviewButton
-                    }));
+                    </details>
+                    ${locked()?'':`<button type="button" data-action="guest-submit" class="fau-finale-advance" ${ready()&&!submitting?'':'disabled'}>Confirmar envio definitivo</button>`}
+                </div>`,
+                action:async action=>{
+                    if(action!=='guest-submit'||submitting||locked()||!ready())return;
+                    if(!window.confirm('Enviar o boletim definitivo? As notas ficarão fechadas para edição.'))return;
+                    submitting=true;
+                    const controls=[...root.querySelectorAll('[data-finale-score]:enabled, textarea:not([readonly])')];
+                    controls.forEach(control=>control.readOnly=true);
+                    try{
+                        if(!await autosave.flush()||!ready())return;
+                        const clean=finale.finaleGuestBallot(entries,units);
+                        if(!clean||auth.currentUser?.uid!==actor||String(globalState.rodada)!==round)return;
+                        ballot=await fauFinaleRequest('finale-guests',round,'submit',{revision:ballot?.revision||0,entries:clean});
+                        if(root.isConnected)showToast('Boletim definitivo recebido.');
+                    }finally{
+                        submitting=false;
+                        controls.forEach(control=>control.readOnly=false);
+                        if(root.isConnected)board.paint();
+                    }
                 }
-            };
-            root.oninput=e=>{
-                const input=e.target;
-                if(input.dataset.guestUnit!==undefined){
-                    const value=input.value===''?(input.validity.badInput?NaN:null):Number(input.value);
-                    entries[selected].scores[Number(input.dataset.idx)]=value;
-                    input.setAttribute('aria-invalid',String(value!==null&&!finale.finaleScores(Array(5).fill(value))));
-                }else if(input.dataset.guestComment!==undefined)entries[selected].comment=input.value;
-                else return;
-                if(!edited.has(selected)){
-                    edited.add(selected);
-                    refreshNav();
-                }
-            };
-            root.onclick=safeExec(async e=>{
-                const button=e.target.closest('button[data-action]');
-                if(!button||busy)return;
-                const action=button.dataset.action;
-                if(action==='jury-enlarge'){fauOpenEvaluationPhoto(button);return;}
-                const destination=fauFinaleNavigationTarget(finale,button,units,selected,complete);
-                if(destination!==undefined){
-                    selected=destination;
-                    reviewing=false;
-                    paint();
-                    fauFocusFinaleStep(root);
-                    return;
-                }
-                if(action==='guest-review'||action==='guest-return'){
-                    reviewing=action==='guest-review';
-                    paint();
-                    fauFocusFinaleStep(root);
-                    return;
-                }
-                if(locked())return;
-                const clean=valid();
-                if(!clean)throw new Error('Confira as notas de 0 a 10, com até uma casa decimal.');
-                if(action==='guest-advance'&&!finale.finaleScores(entries[selected].scores)){
-                    root.querySelector('input:placeholder-shown')?.focus();
-                    throw new Error('Preencha os cinco critérios desta avaliação para avançar.');
-                }
-                const submit=action==='guest-submit';
-                if(submit&&(!allFilled()||!window.confirm('Enviar o boletim definitivo? As notas ficarão fechadas para edição.')))return;
-                busy=true;
-                button.disabled=true;
-                const controls=[...root.querySelectorAll('input:enabled, textarea:not([readonly])')];
-                controls.forEach(control=>control.disabled=true);
-                try{
-                    ballot=await fauFinaleRequest('finale-guests',round,submit?'submit':'save',{revision:ballot?.revision||0,entries:clean});
-                    entries=ballot.entries.map(entry=>({...entry,scores:[...entry.scores]}));
-                    edited.clear();
-                    if(!root.isConnected)return;
-                    if(submit){selected=-1;reviewing=false;}
-                    if(action==='guest-advance')selected=finale.nextFinaleEvaluation(units,complete,selected);
-                    if(submit||action==='guest-advance'){
-                        paint();
-                        fauFocusFinaleStep(root);
-                    }else refreshNav();
-                    showToast(submit?'Boletim definitivo recebido.':action==='guest-advance'?'Avaliação salva.':'Rascunho salvo.');
-                }finally{busy=false;button.disabled=false;controls.forEach(control=>control.disabled=false);}
             });
-            paint();
         }catch(error){if(root.isConnected)root.textContent=error.message;}
     };
     VIEWS.tribunal = async () => {
