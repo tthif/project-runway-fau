@@ -1182,9 +1182,27 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
 .fau-finale-steps button[aria-current=step],.fau-finale-people button[aria-pressed=true]{border-color:#e5c999;background:#d1b386;color:#141017}
 .fau-finale-people{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.25rem}
 .fau-finale-people button{overflow-wrap:anywhere}
-.fau-finale-actions{display:flex;flex-wrap:wrap;gap:.5rem}
-.fau-finale-actions button{min-height:44px}
-.fau-finale-actions [data-finale-advance]{flex:1;min-width:10rem}
+.fau-finale-advance{width:100%;min-height:48px;border-radius:8px;padding:.7rem 1rem;background:#e5c999;color:#171219;font-weight:700}
+.fau-finale-advance:disabled{opacity:.65}
+.fau-finale-review{border-top:1px solid #d1b38632}
+.fau-finale-review>summary{min-height:44px;padding:.7rem 0;cursor:pointer;color:#e5c999;font-size:.85rem}
+.fau-finale-stage{border-color:#d1b38685;background:linear-gradient(155deg,#30232b,#1c171e 40%);padding:clamp(.8rem,3vw,1.5rem)}
+.fau-finale-stage header h3{font-size:clamp(1.3rem,4.8vw,2rem);line-height:1.2}
+.fau-finale-stage .fau-finale-visual{min-width:0}
+.fau-finale-stage [data-finale-act-layout]{display:grid;gap:1rem}
+.fau-finale-photo-button{position:relative;display:block;width:100%}
+.fau-finale-photo-button span{position:absolute;right:.5rem;bottom:.5rem;padding:.2rem .5rem;border-radius:5px;background:#141217eb;color:#f0ddba}
+.fau-finale-look-photo{width:100%;max-height:min(58dvh,34rem);object-fit:contain;background:#100d12;border-radius:8px}
+#mainView:has(#juryCardsContainer) .fau-finale-stage .fau-jury-scoring .score-slider{height:28px!important}
+.fau-finale-stage .fau-finale-tools{display:flex;flex-wrap:wrap;align-items:center;gap:0 .9rem}
+.fau-finale-tools button{min-height:44px;text-decoration:underline;text-underline-offset:.2em;font-size:.8rem;color:#e5c999}
+@media(min-width:768px){
+  .fau-finale-stage [data-finale-act-layout]{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1.25rem;align-items:start}
+}
+@media(prefers-reduced-motion:no-preference){
+  .fau-finale-stage{animation:fau-finale-enter .22s ease-out}
+  @keyframes fau-finale-enter{from{opacity:.78;transform:translateY(4px)}to{opacity:1;transform:none}}
+}
 .fau-finale-guest-criterion{display:grid;grid-template-columns:minmax(0,1fr) minmax(4.25rem,22%);align-items:center;column-gap:.65rem}
 .fau-finale-guest-criterion input{grid-column:2;grid-row:1/span 2;width:100%;margin:0;padding-inline:.4rem}
 .fau-battle-hero{padding:clamp(14px,3vw,24px)}
@@ -6551,7 +6569,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
     const refreshFinaleNav=()=>{
         const nav=$('#juryCardsContainer [data-finale-navigation]');
         if(!nav)return;
-        nav.innerHTML=fauFinaleNavigation(finale,finaleFinalists(),finaleUnits(),finaleStep,finaleUnitComplete,unit=>{
+        fauFinaleNavigation(nav,finale,finaleFinalists(),finaleUnits(),finaleStep,finaleUnitComplete,unit=>{
             const key=finaleUnitKey(unit);
             return draftScores.has(key)||draftComments.has(key)||(unit.slot===5&&!!savedFinalScore(key)&&!savedFinalCollection(key));
         });
@@ -6575,22 +6593,18 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             container.innerHTML=navigation+`<section class="fau-final-card space-y-3">
                 ${fauFinaleEvaluationHeading('Avaliações concluídas')}
                 <p>As 15 avaliações foram salvas. Use a navegação acima para consultar suas notas.</p>
-                ${fauFinalePreviousButton(-1,'Revisar última avaliação')}
+                <div class="fau-finale-tools">${fauFinalePreviousButton(-1,'Revisar última avaliação')}</div>
             </section>`;
         }else{
             selectedFinalist=unit.uid;
             const collection=unit.slot===5;
-            const act=finale.acts[unit.slot-1];
             const key=finaleUnitKey(unit);
-            const name=finalists.find(({uid})=>uid===unit.uid).ate;
-            container.innerHTML=navigation+`<section class="fau-final-card fau-jury-card space-y-4">
-                ${fauFinaleEvaluationHeading(collection?'The Collection':finale.actLabel(act),collection?'':`${name} · ${act.format}`)}
-                ${fauFinaleEvaluationVisual(finale,selectedActs(),name,unit.slot,true)}
-                ${unit.eligible?renderJuryScoring(key,collection?finale.collectionCriteria:finale.lookCriteria,collection):'<p class="text-sm text-gray-300">Aguardando a entrega para liberar esta avaliação.</p>'}
-                <div class="fau-finale-actions">${fauFinalePreviousButton(finaleStep)}
-                    ${unit.eligible&&!scoresClosed()?fauFinaleAdvanceButton(`data-action="save-evaluation" data-look="${esc(key)}"`):''}
-                </div>
-            </section>`;
+            container.innerHTML=navigation+fauFinaleAssessment(finale,{
+                unit,name:finalists.find(({uid})=>uid===unit.uid).ate,looks:selectedActs(),
+                scoring:unit.eligible?renderJuryScoring(key,collection?finale.collectionCriteria:finale.lookCriteria,collection):'',
+                advance:unit.eligible&&!scoresClosed()?fauFinaleAdvanceButton(`data-action="save-evaluation" data-look="${esc(key)}"`):'',
+                tools:fauFinalePreviousButton(finaleStep)
+            });
         }
         refreshFinaleNav();
     };
@@ -6742,7 +6756,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 }
             }
             if(act==='jury-compare'){const panel=btn.closest('.fau-jury-compare');panel.querySelector('.fau-jury-compare-grid').dataset.mode=btn.dataset.mode;panel.querySelectorAll('[data-mode][data-action="jury-compare"]').forEach(b=>b.setAttribute('aria-pressed',String(b===btn)));return;}
-            if(act==='jury-enlarge'){const dialog=document.createElement('dialog');dialog.className='fau-jury-compare-dialog';const image=document.createElement('img');image.src=btn.dataset.src;image.alt=btn.getAttribute('aria-label')||'Look';const close=document.createElement('button');close.type='button';close.textContent='FECHAR';close.onclick=()=>dialog.close();dialog.append(close,image);dialog.addEventListener('close',()=>{dialog.remove();btn.focus();},{once:true});dialog.addEventListener('click',e=>{if(e.target===dialog)dialog.close();});document.body.append(dialog);dialog.showModal();return;}
+            if(act==='jury-enlarge'){fauOpenEvaluationPhoto(btn);return;}
             if(act==='jury-jump'){document.querySelector('[data-jury-section="'+Number(btn.dataset.slot)+'"]')?.scrollIntoView({behavior:'smooth',block:'start'});return;}
             const jumpPending=()=>{const next=looks.find(l=>!evaluations[l.id]?.nota);if(next){[...document.querySelectorAll('.fau-jury-card')].find(el=>el.dataset.look===next.id)?.scrollIntoView({behavior:'smooth',block:'start'});}else showToast('Todas as avaliações foram salvas.');};
             if(act==='jury-pending'){jumpPending();return;}
@@ -7814,28 +7828,50 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         if(!response.ok)throw new Error(result?.error||'O serviço da Grande Final está indisponível.');
         return result;
     };
+    const fauOpenEvaluationPhoto=button=>{
+        const dialog=document.createElement('dialog');
+        dialog.className='fau-jury-compare-dialog';
+        dialog.setAttribute('aria-label','Fotografia ampliada');
+        const image=document.createElement('img');
+        image.src=button.dataset.src;
+        image.alt=button.getAttribute('aria-label')||'Look';
+        const close=document.createElement('button');
+        close.type='button';
+        close.textContent='Fechar';
+        close.onclick=()=>dialog.close();
+        dialog.append(close,image);
+        dialog.addEventListener('close',()=>{dialog.remove();button.focus();},{once:true});
+        dialog.addEventListener('click',e=>{if(e.target===dialog)dialog.close();});
+        document.body.append(dialog);
+        dialog.showModal();
+    };
     const fauFinaleGallery=(finale,looks,interactive=false)=>
         `<div class="grid grid-cols-2 md:grid-cols-4 gap-2">${looks.map((look,i)=>`<figure class="min-w-0 rounded border border-fashion-700 overflow-hidden">
             ${look?(interactive?`<button type="button" class="block w-full" data-action="jury-enlarge" data-src="${esc(look.url)}" aria-label="Ampliar ${esc(look.titulo||'look')}">`:'')+
             `<img src="${esc(look.url)}" alt="${esc(look.titulo||'Look')}" class="w-full aspect-[3/4] object-contain bg-fashion-950" loading="lazy">`+(interactive?'</button>':''):''}
             <figcaption class="p-2 text-xs text-gray-300 break-words"><strong class="block text-fashion-gold">Act ${finale.acts[i].number} · ${esc(finale.acts[i].chapter)}</strong>${look?esc(look.titulo||'Sem título'):'Entrega pendente'}</figcaption>
         </figure>`).join('')}</div>`;
-    const fauFinaleNavigation=(finale,finalists,units,selected,complete,started)=>{
+    const fauFinaleNavigation=(host,finale,finalists,units,selected,complete,started)=>{
         const unit=units[selected];
         const status=(item,index)=>started(item,index)?'Em andamento':complete(item,index)?'Concluída':item.eligible?'Pendente':'Entrega pendente';
         const count=units.filter(complete).length;
-        return `<section class="fau-final-card space-y-2" aria-label="Progresso da avaliação">
-            <div class="flex justify-between gap-2 text-sm"><strong class="text-fashion-gold">Grand Finale</strong><span>${count}/${units.length} avaliações concluídas</span></div>
+        const reviewOpen=host.querySelector('details')?.open;
+        host.innerHTML=`<section class="fau-final-card space-y-1" aria-label="Progresso da avaliação">
+            <div class="flex flex-wrap justify-between gap-x-2 text-sm"><strong class="text-fashion-gold">Grand Finale</strong><span>${count}/${units.length} avaliações concluídas</span></div>
             <progress max="${units.length}" value="${count}" aria-label="Progresso geral"></progress>
+            ${unit?`<p class="text-xs text-gray-300" role="status">${status(unit,selected)} · Etapa ${unit.slot} de 5 deste Designer</p>`:''}
+            <details class="fau-finale-review" ${reviewOpen?'open':''}>
+            <summary>Escolher finalista ou ato</summary>
             <nav class="fau-finale-people" aria-label="Finalistas">${finalists.map(({uid,ate},index)=>`<button type="button" data-action="finale-designer" data-index="${index}" aria-pressed="${unit?.uid===uid}">${esc(ate)} <span class="block">${units.filter((item,i)=>item.uid===uid&&complete(item,i)).length}/5</span></button>`).join('')}</nav>
-            ${unit?`<nav class="fau-finale-steps" aria-label="Avaliações do finalista">${units.map((item,index)=>{
+            ${unit?`<nav class="fau-finale-steps mt-2" aria-label="Avaliações do finalista">${units.map((item,index)=>{
                 if(item.uid!==unit.uid)return '';
                 const short=finale.acts[item.slot-1]?.number||'Coleção';
                 const label=finale.acts[item.slot-1]?'Act '+short:'The Collection';
                 const state=status(item,index);
                 const mark=state==='Concluída'?'✓':state==='Em andamento'?'◐':'○';
                 return `<button type="button" data-action="finale-step" data-index="${index}" ${index===selected?'aria-current="step"':''} aria-label="${label} · ${state}">${short} <span aria-hidden="true">${mark}</span></button>`;
-            }).join('')}</nav><p class="text-xs text-gray-300" role="status">${status(unit,selected)}</p>`:''}
+            }).join('')}</nav>`:''}
+            </details>
         </section>`;
     };
     const fauFinaleNavigationTarget=(finale,button,units,selected,complete)=>{
@@ -7857,25 +7893,45 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         heading?.focus({preventScroll:true});
         heading?.scrollIntoView({block:'start'});
     };
-    const fauFinaleEvaluationHeading=(title,description='')=>
-        `<header><h3 data-finale-focus tabindex="-1" class="scroll-mt-24 font-cinzel text-fashion-gold text-lg">${esc(title)}</h3>${description?`<p class="text-sm text-gray-300">${esc(description)}</p>`:''}</header>`;
-    const fauFinaleEvaluationVisual=(finale,looks,name,slot,interactive=false)=>{
-        if(slot===5)return `<p class="font-semibold">Coleção de ${esc(name)}</p>
-            ${fauFinaleGallery(finale,looks,interactive)}
+    const fauFinaleEvaluationHeading=title=>
+        `<h3 data-finale-focus tabindex="-1" class="scroll-mt-24 font-cinzel text-fashion-gold text-lg">${esc(title)}</h3>`;
+    const fauFinaleEvaluationVisual=(finale,looks,slot)=>{
+        if(slot===5)return `${fauFinaleGallery(finale,looks,true)}
             <details class="fau-final-panel">
                 <summary>Conceitos dos quatro atos</summary>
                 ${looks.map((look,index)=>look?`<p class="mt-2 text-sm"><strong class="text-fashion-gold">Act ${finale.acts[index].number} · ${esc(look.titulo||'Sem título')}</strong><span class="block whitespace-pre-wrap">${esc(look.mem||'Sem conceito')}</span></p>`:'').join('')}
             </details>`;
         const look=looks[slot-1];
         if(!look)return '';
-        return `<img src="${esc(look.url)}" alt="${esc(look.titulo||'Look')}" class="w-full max-h-96 object-contain bg-fashion-950 rounded ${interactive?'img-look fau-jury-look-photo':''}" ${interactive?'tabindex="0"':''}>
+        return `<button type="button" class="fau-finale-photo-button" data-action="jury-enlarge" data-src="${esc(look.url)}" aria-label="Ampliar ${esc(look.titulo||'look')}">
+            <img src="${esc(look.url)}" alt="${esc(look.titulo||'Look')}" class="fau-finale-look-photo">
+            <span aria-hidden="true">↗</span>
+            </button>
             <h4 class="font-semibold break-words">${esc(look.titulo||'Sem título')}</h4>
             <details class="fau-final-panel"><summary>Ler conceito</summary><p class="text-sm whitespace-pre-wrap">${esc(look.mem||'Sem conceito')}</p></details>`;
     };
+    const fauFinaleAssessment=(finale,{unit,name,looks,scoring,advance,tools})=>{
+        const act=finale.acts[unit.slot-1];
+        const visual=fauFinaleEvaluationVisual(finale,looks,unit.slot);
+        return `<section class="fau-final-card fau-finale-stage space-y-4">
+            <header>
+                <p class="text-xs uppercase tracking-wider text-fashion-gold">${act?`Act ${act.number} · ${esc(act.format)}`:'Avaliação da coleção'}</p>
+                <h3 data-finale-focus tabindex="-1" class="scroll-mt-24 font-cinzel text-fashion-gold">${act?esc(act.title):'The Collection'}</h3>
+                <p class="text-sm text-gray-300">${act?`${esc(name)} · ${esc(act.chapter)}`:`Coleção de ${esc(name)}`}</p>
+            </header>
+            <div ${act?'data-finale-act-layout':'class="space-y-4"'}>
+                ${visual?`<div class="fau-finale-visual space-y-2">${visual}</div>`:''}
+                <div class="space-y-3">${unit.eligible?scoring:'<p class="text-sm text-gray-300">Aguardando a entrega para liberar esta avaliação.</p>'}
+                    ${advance}
+                    ${tools?`<div class="fau-finale-tools">${tools}</div>`:''}
+                </div>
+            </div>
+        </section>`;
+    };
     const fauFinalePreviousButton=(selected,label='Voltar')=>selected!==0
-        ?`<button type="button" data-action="finale-back" class="fau-command-btn">${label}</button>`:'';
+        ?`<button type="button" data-action="finale-back">${label}</button>`:'';
     const fauFinaleAdvanceButton=attributes=>
-        `<button type="button" data-finale-advance ${attributes} class="rounded bg-fashion-gold px-4 py-2 font-semibold text-black">Salvar e avançar</button>`;
+        `<button type="button" ${attributes} class="fau-finale-advance">Salvar e avançar</button>`;
     const fauScoreFields=(key,criteria,scores,{closed=false,guest=false}={})=>criteria.map(([label,description],i)=>`<div class="${guest?'fau-finale-guest-criterion':'space-y-1'}">
         <label class="flex justify-between gap-2 text-gray-300" for="score-${esc(key)}-${i}">${esc(label)}${guest?'':`<span class="font-mono text-fashion-gold font-bold" id="val-${esc(key)}-${i}">${Number(scores[i]).toFixed(1)}</span>`}</label>
         ${description?`<p id="criterion-${esc(key)}-${i}" class="text-gray-400">${esc(description)}</p>`:''}
@@ -7905,8 +7961,12 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
     };
     const fauMountGuestFinale=async()=>{
         const round=String(globalState.rodada);
-        renderView(`<section class="fau-final-hero"><p>THE VOTING ROOM</p><h2>Grand Finale — The Final Judgment</h2>
-            <div class="space-y-3 text-sm text-gray-300"><p>O elenco volta à passarela pela última vez. Avalie os quatro atos e a coleção dos três finalistas e participe da escolha de quem leva a coroa.</p><p>O Designers’ Jury tem <strong class="text-fashion-gold">20% de influência coletiva</strong>. Sua participação é facultativa. Para contar, os 75 critérios precisam estar preenchidos e o envio confirmado.</p></div></section>
+        renderView(`<header class="fau-final-card space-y-1">
+            <p class="text-xs uppercase tracking-wider text-fashion-gold">The Voting Room</p>
+            <h2 class="font-cinzel text-xl">The Final Judgment</h2>
+            <details class="fau-finale-review"><summary>Como funciona o Designers’ Jury</summary>
+                <p class="text-sm text-gray-300">O Designers’ Jury tem <strong class="text-fashion-gold">20% de influência coletiva</strong>. A participação é opcional. Complete as 15 avaliações e confirme o envio para o seu boletim contar.</p>
+            </details></header>
             <div id="fauGuestFinale" class="space-y-4 mt-4">Consultando a abertura do julgamento…</div>`);
         const root=$('#fauGuestFinale');
         try{
@@ -7935,11 +7995,11 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             let selected=finale.nextFinaleEvaluation(units,complete);
             const refreshNav=()=>{
                 const nav=root.querySelector('[data-finale-navigation]');
-                if(nav)nav.innerHTML=fauFinaleNavigation(finale,panel.finalists,units,selected,complete,started);
+                if(nav)fauFinaleNavigation(nav,finale,panel.finalists,units,selected,complete,started);
             };
             const paint=()=>{
                 const unit=units[selected];
-                const reviewButton='<button type="button" data-action="guest-review" class="fau-command-btn">Revisar notas</button>';
+                const reviewButton='<button type="button" data-action="guest-review">Revisar notas</button>';
                 root.innerHTML=`<p class="text-sm text-fashion-gold">${ballot?.submitted?'Boletim definitivo recebido':panel.open?'Avaliações abertas':'Avaliações encerradas'}</p><div data-finale-navigation></div>`+
                     (reviewing?`<section class="fau-final-card space-y-3">
                         ${fauFinaleEvaluationHeading('Revise seu boletim')}
@@ -7952,10 +8012,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                                     ${i===4&&entry.comment.trim()?`<p class="mt-1 text-sm whitespace-pre-wrap break-words">${esc(entry.comment)}</p>`:''}`).join('')}
                             </details>`;
                         }).join('')}
-                        <div class="fau-finale-actions">
-                            <button type="button" data-action="guest-return" class="fau-command-btn">Voltar às avaliações</button>
-                            ${locked()?'':`<button type="button" data-action="guest-submit" class="fau-command-btn bg-fashion-gold text-black" ${allFilled()?'':'disabled'}>Confirmar envio definitivo</button>`}
-                        </div>
+                        ${locked()?'':`<button type="button" data-action="guest-submit" class="fau-finale-advance" ${allFilled()?'':'disabled'}>Confirmar envio definitivo</button>`}
+                        <div class="fau-finale-tools"><button type="button" data-action="guest-return">Voltar às avaliações</button></div>
                     </section>`:'');
                 refreshNav();
                 if(reviewing)return;
@@ -7963,29 +8021,21 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                     root.insertAdjacentHTML('beforeend',`<section class="fau-final-card space-y-3">
                         ${fauFinaleEvaluationHeading(ballot?.submitted?'Avaliações enviadas':'Avaliações concluídas')}
                         <p>${ballot?.submitted?'Seu boletim definitivo foi recebido.':locked()?'As 15 avaliações foram salvas.':'As 15 avaliações foram salvas. Revise as notas e confirme o envio para que seu boletim seja contabilizado.'}</p>
-                        <div class="fau-finale-actions">${fauFinalePreviousButton(-1,'Revisar última avaliação')}${reviewButton}</div>
+                        <button type="button" data-action="guest-review" class="fau-finale-advance">Revisar notas</button>
+                        <div class="fau-finale-tools">${fauFinalePreviousButton(-1,'Revisar última avaliação')}</div>
                     </section>`);
                 }else{
                     const {ate}=panel.finalists.find(finalist=>finalist.uid===unit.uid);
-                    const lookSet=finale.finaleLooks(panel.looks,unit.uid);
                     const collection=unit.slot===5;
-                    const act=finale.acts[unit.slot-1];
                     const entry=entries[selected];
-                    root.insertAdjacentHTML('beforeend',`<section class="fau-final-card space-y-3">
-                        ${fauFinaleEvaluationHeading(collection?'The Collection':finale.actLabel(act),collection?'':`${ate} · ${act.format}`)}
-                        ${fauFinaleEvaluationVisual(finale,lookSet,ate,unit.slot)}
-                        ${unit.eligible?`${fauScoreFields(selected,collection?finale.collectionCriteria:finale.lookCriteria,entry.scores,{closed:locked(),guest:true})}
-                            ${collection?fauFinalCritiqueField(finale,{key:selected,comment:entry.comment,closed:locked(),guest:true}):''}`
-                            :'<p class="text-sm text-gray-300">Aguardando a entrega para liberar esta avaliação.</p>'}
-                        <div class="fau-finale-actions">
-                            ${fauFinalePreviousButton(selected)}
-                            ${!locked()&&unit.eligible?fauFinaleAdvanceButton('data-action="guest-advance"'):''}
-                        </div>
-                        <div class="fau-finale-actions">
-                            ${locked()?'':'<button type="button" data-action="guest-save" class="fau-command-btn">Salvar rascunho</button>'}
-                            ${reviewButton}
-                        </div>
-                    </section>`);
+                    root.insertAdjacentHTML('beforeend',fauFinaleAssessment(finale,{
+                        unit,name:ate,looks:finale.finaleLooks(panel.looks,unit.uid),
+                        scoring:unit.eligible?`<p class="text-sm font-semibold text-fashion-gold border-b border-fashion-700 pb-2">Critérios de avaliação · 0 a 10</p>
+                            ${fauScoreFields(selected,collection?finale.collectionCriteria:finale.lookCriteria,entry.scores,{closed:locked(),guest:true})}
+                            ${collection?fauFinalCritiqueField(finale,{key:selected,comment:entry.comment,closed:locked(),guest:true}):''}`:'',
+                        advance:unit.eligible&&!locked()?fauFinaleAdvanceButton('data-action="guest-advance"'):'',
+                        tools:fauFinalePreviousButton(selected)+(locked()?'':'<button type="button" data-action="guest-save">Salvar rascunho</button>')+reviewButton
+                    }));
                 }
             };
             root.oninput=e=>{
@@ -8005,6 +8055,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 const button=e.target.closest('button[data-action]');
                 if(!button||busy)return;
                 const action=button.dataset.action;
+                if(action==='jury-enlarge'){fauOpenEvaluationPhoto(button);return;}
                 const destination=fauFinaleNavigationTarget(finale,button,units,selected,complete);
                 if(destination!==undefined){
                     selected=destination;

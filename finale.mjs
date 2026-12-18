@@ -6,11 +6,11 @@ export const acts = [
 ];
 
 export const collectionCriteria = [
-  ['Identidade autoral', 'Avalia a assinatura estética, a personalidade e a visão de moda reconhecível nas quatro criações.'],
-  ['Coesão visual', 'Avalia se os looks compartilham uma linguagem visual e pertencem à mesma coleção. Coesão não exige repetir cores, materiais ou silhuetas.'],
-  ['Desenvolvimento conceitual', 'Avalia a profundidade com que a referência escolhida da história da moda foi explorada, reinterpretada e desenvolvida nos quatro atos.'],
-  ['Versatilidade e equilíbrio', 'Avalia a variedade de silhuetas, formas e soluções criativas sem repetição ou perda de unidade.'],
-  ['Narrativa e impacto', 'Avalia a trajetória visual da origem ao legado, além do impacto e da relevância da coleção como um todo.'],
+  ['Identidade autoral', 'Avalia se a coleção possui personalidade própria e se é possível reconhecer o estilo do Designer nos quatro looks.'],
+  ['Coesão visual', 'Avalia se os quatro looks conversam entre si e parecem pertencer à mesma coleção, sem precisar repetir cores, materiais ou silhuetas.'],
+  ['Evolução conceitual e narrativa', 'Avalia se a ideia da coleção evolui ao longo dos quatro atos e se existe uma história clara do primeiro ao último look.'],
+  ['Consistência e repertório criativo', 'Avalia se o Designer mantém a criatividade e a força da coleção nos quatro looks, sem depender de uma única criação para se destacar.'],
+  ['Impacto e memorabilidade', 'Avalia o quanto a coleção como um todo surpreende, impressiona e permanece na memória de quem a vê.'],
 ];
 
 export const collectionKind = 'final_collection';
