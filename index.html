@@ -6536,7 +6536,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         const complete=!!savedScores;
         return fauJuryScoring(key,criteria,scores,{closed:scoresClosed(),extra:`
             <label class="block text-sm text-fashion-gold">Crítica para a produção <span class="text-xs text-gray-400">· opcional</span><textarea data-jury-comment="${esc(key)}" rows="3" maxlength="1500" ${scoresClosed()?'readonly':''} class="mt-2 block w-full rounded border border-fashion-700 bg-fashion-950 p-3 text-white">${esc(comment)}</textarea></label>
-            <button type="button" data-action="save-evaluation" data-look="${esc(key)}" ${scoresClosed()?'disabled':''} class="w-full bg-fashion-gold text-black font-semibold py-2.5 rounded">${scoresClosed()?'Avaliação indisponível':complete?'Atualizar avaliação':'Salvar avaliação'}</button>`});
+            ${fauJurySaveButton('save-evaluation',{attributes:`data-look="${esc(key)}"`,closed:scoresClosed(),complete})}`});
     };
     let finaleBoard;
     const finaleDraftKey=finale?JSON.stringify(['fau-finale-draft',finaleActor,finaleRound]):'';
@@ -6552,20 +6552,21 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             else sessionStorage.removeItem(finaleDraftKey);
         }catch{}
     };
-    const finaleAutosave=finale?fauFinaleAutosave(async()=>{
-        if(scoresClosed()||auth.currentUser?.uid!==finaleActor||String(globalState.rodada)!==finaleRound)return;
+    const saveFinaleJury=async selected=>{
+        let saved=0;
         let failure;
-        for(const unit of finaleUnits()){
-            const key=finaleUnitKey(unit), draft=finaleDrafts.get(key);
-            if(!unit.eligible||!draft||!finale.finaleScores(draft.scores)||
-                (unit.slot===5&&!finale.finaleCritique(draft.comment,true)))continue;
+        const drafts=selected.map(({unit})=>({unit,key:finaleUnitKey(unit),draft:finaleDrafts.get(finaleUnitKey(unit))}));
+        for(const {unit,key,draft} of drafts){
             try{
+                if(scoresClosed()||auth.currentUser?.uid!==finaleActor||String(globalState.rodada)!==finaleRound)
+                    throw new Error('A avaliação desta rodada está indisponível.');
                 await saveSingleEvaluation(key,{...draft,unit});
+                saved++;
                 if(finaleDrafts.get(key)===draft){finaleDrafts.delete(key);storeFinaleDrafts();}
             }catch(error){failure??=error;}
         }
-        if(failure)throw failure;
-    },()=>finaleBoard?.refresh()):null;
+        return {saved,failure};
+    };
     const renderFinaleJury=(container,repaint)=>{
         const finalists=finaleFinalists();
         if(finalists.length!==3||new Set(finalists.map(({uid})=>uid)).size!==3){
@@ -6593,9 +6594,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 finaleDrafts.set(finaleUnitKey(unit),{scores,comment});
                 storeFinaleDrafts();
             },
-            autosave:finaleAutosave
+            persist:saveFinaleJury
         });
-        if(finaleDrafts.size)finaleAutosave.schedule();
     };
     const refreshJuryUI = (repaint=false) => {
             if(!$('#juryMatrixContainer').classList.contains('hidden'))renderJuryMatrix();
@@ -7794,30 +7794,10 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             `<img src="${esc(look.url)}" alt="${esc(look.titulo||'Look')}" class="w-full aspect-[3/4] object-contain bg-fashion-950" loading="lazy" decoding="async">`+(interactive?'</button>':''):''}
             <figcaption class="p-2 text-xs text-gray-300 break-words"><strong class="block text-fashion-gold">Act ${finale.acts[i].number} · ${esc(finale.acts[i].chapter)}</strong>${look?esc(look.titulo||'Sem título'):'Entrega pendente'}</figcaption>
         </figure>`).join('')}</div>`;
-    const fauFinaleAutosave=(write,refresh,delay=800)=>{
-        let timer, queue=Promise.resolve(true), saving=false, saved=false, error='';
-        const flush=()=>{
-            clearTimeout(timer);
-            queue=queue.then(async()=>{
-                saving=true;
-                error='';
-                refresh();
-                try{await write();saved=true;return true;}
-                catch(err){error=err.message||'Falha ao salvar.';return false;}
-                finally{saving=false;refresh();}
-            });
-            return queue;
-        };
-        return {
-            flush,
-            schedule:()=>{clearTimeout(timer);timer=setTimeout(flush,delay);},
-            status:()=>({saving,saved,error})
-        };
-    };
     const fauFinaleValueValid=(finale,value)=>value===null||!!finale.finaleScores(Array(5).fill(value));
-    const fauFinaleList=(root,finale,{model,read,change,autosave,footer,action})=>{
+    const fauFinaleList=(root,finale,{model,read,change,persist,footer,action})=>{
         let mode='all', designer=0, act=1;
-        let footerMarkup='';
+        let footerMarkup='', saving=false, savingIndex, error='';
         const collapsed=new Set();
         const identity=unit=>JSON.stringify([unit.uid,unit.slot,unit.look]);
         const toolbar=()=>{
@@ -7837,6 +7817,15 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const {complete,dirty}=read(unit,index);
             return unit.eligible&&(!complete||dirty);
         };
+        const saveProblem=(unit,index)=>{
+            const {scores,comment}=read(unit,index);
+            const valid=footer?scores.every(value=>fauFinaleValueValid(finale,value)):!!finale.finaleScores(scores);
+            if(!valid)
+                return footer?'Confira as notas de 0 a 10.':'Preencha as cinco notas antes de salvar.';
+            if(unit.slot===5&&finale.finaleCritique(comment,!footer)===null)
+                return footer?'Confira o limite de caracteres da crítica.':'Preencha The Final Critique antes de salvar a coleção.';
+            return '';
+        };
         const cards=()=>[...root.querySelectorAll('[data-finale-entry]')];
         const visibleCards=()=>cards().filter(card=>!card.hidden);
         const jump=card=>{
@@ -7847,13 +7836,14 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         const refresh=({syncInputs=false}={})=>{
             if(!root.isConnected||!root.querySelector('[data-finale-bar]'))return;
             const {units,locked}=model();
-            const {saving,saved,error}=autosave.status();
             const done=units.filter((unit,i)=>read(unit,i).complete).length;
             root.querySelector('progress').value=done;
             root.querySelector('[data-finale-count]').textContent=`${done}/${units.length} concluídas`;
             root.querySelector('[data-finale-save-state]').textContent=locked?'Somente leitura':saving?'Salvando…':
-                error?'Falha ao salvar':units.some((unit,i)=>read(unit,i).dirty)?'Alterações pendentes':saved?'Salvo automaticamente':'';
-            root.querySelector('[data-action="finale-retry"]').hidden=!error||locked;
+                units.some((unit,i)=>read(unit,i).dirty)?'Alterações não salvas':'';
+            const bulk=root.querySelector('[data-action="finale-save-all"]');
+            bulk.disabled=locked||saving||!units.some((unit,i)=>unit.eligible&&read(unit,i).dirty);
+            bulk.textContent=saving&&savingIndex===null?'Salvando…':'Salvar tudo';
             root.querySelector('[data-finale-error]').textContent=error;
             root.querySelector('[data-action="finale-pending"]').disabled=!units.some(pending);
             for(const card of visibleCards()){
@@ -7864,9 +7854,16 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 const total=finale.finaleScores(scores);
                 const needsCritique=!footer&&unit.slot===5&&total&&!finale.finaleCritique(comment,true);
                 status.textContent=!unit.eligible?'○ Entrega pendente':complete&&!dirty?'✓ Avaliação salva':
-                    needsCritique?'○ Crítica pendente':dirty?'● Alterações não salvas':started?'○ Avaliação em andamento':'○ Avaliação pendente';
-                status.classList.toggle('text-green-300',complete&&!dirty);
-                status.classList.toggle('text-amber-200',!complete||dirty);
+                    dirty?(needsCritique?'● Alterações não salvas · crítica pendente':'● Alterações não salvas'):
+                    footer&&started?'✓ Rascunho salvo':'○ Avaliação pendente';
+                const saved=!dirty&&(complete||Boolean(footer&&started));
+                status.classList.toggle('text-green-300',saved);
+                status.classList.toggle('text-amber-200',!saved);
+                const save=card.querySelector('[data-action="finale-save"]');
+                if(save){
+                    save.disabled=locked||saving||!dirty;
+                    save.textContent=saving&&savingIndex===index?'Salvando…':fauJurySaveLabel(locked,complete);
+                }
                 const points=card.querySelector('[data-finale-total]');
                 if(points)points.textContent=total?finale.finaleEvaluationTotal(total).toFixed(1):'—';
                 const fold=card.querySelector('[data-action="finale-collapse"]');
@@ -7888,12 +7885,43 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             if(footer){
                 const target=root.querySelector('[data-finale-footer]');
                 const review=target.querySelector('details');
-                const markup=footer();
+                const markup=footer(saving);
                 if(footerMarkup!==markup){
                     footerMarkup=markup;
                     target.innerHTML=markup;
                     if(review?.open){const next=target.querySelector('details');if(next)next.open=true;}
                 }
+            }
+        };
+        const saveEvaluations=async(index=null)=>{
+            const {units,locked}=model();
+            if(locked||saving)return;
+            const changes=units.map((unit,i)=>({unit,index:i})).filter(({unit,index:i})=>
+                unit.eligible&&(index===null||i===index)&&read(unit,i).dirty);
+            const selected=changes.filter(({unit,index:i})=>!saveProblem(unit,i));
+            const skipped=changes.length-selected.length;
+            error='';
+            if(!selected.length){
+                error=index!==null&&changes.length?saveProblem(changes[0].unit,index):'Preencha uma avaliação antes de salvar.';
+                refresh();
+                showToast(error);
+                return;
+            }
+            saving=true;
+            savingIndex=index;
+            refresh();
+            try{
+                const {saved,failure}=await persist(selected);
+                if(failure)throw new Error(saved?`${saved} de ${selected.length} avaliações salvas. ${failure.message}`:failure.message);
+                if(!root.isConnected)return;
+                const message=index!==null?'Avaliação salva com sucesso.':`${saved} ${saved===1?'avaliação salva':'avaliações salvas'} com sucesso.`;
+                showToast(skipped?`${message} ${skipped===1?'Uma avaliação incompleta ficou pendente.':`${skipped} avaliações incompletas ficaram pendentes.`}`:message);
+            }catch(err){
+                error=err.message||'Falha ao salvar.';
+                if(root.isConnected)showToast(error);
+            }finally{
+                saving=false;
+                refresh();
             }
         };
         const setCollapsed=(card,hide)=>{
@@ -7930,7 +7958,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                     <button type="button" class="shrink-0 text-xs text-fashion-gold disabled:opacity-50" data-action="finale-pending" aria-label="Próxima avaliação pendente">Pendente ↓</button>
                 </div>
                 <div class="flex flex-wrap justify-between items-center gap-x-2 text-xs text-gray-300"><span data-finale-count></span><span data-finale-save-state role="status"></span>
-                    <button type="button" class="text-fashion-gold" data-action="finale-retry" hidden>Tentar salvar</button>
+                    <button type="button" class="bg-fashion-gold hover:bg-fashion-gold-hover text-black px-3 rounded text-xs font-semibold disabled:opacity-50" data-action="finale-save-all">Salvar tudo</button>
                     ${footer?'<button type="button" class="text-fashion-gold" data-action="finale-review">Boletim</button>':''}
                 </div>
                 <progress max="${units.length}" aria-label="Avaliações concluídas"></progress>
@@ -7963,7 +7991,6 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 updated[i]=value;
             }
             change(unit,index,updated,input.matches('textarea')?input.value:comment);
-            autosave.schedule();
             refresh();
         };
         root.oninput=event=>edit(event.target);
@@ -8011,9 +8038,10 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                     jump(candidates.find(card=>card.getBoundingClientRect().top>barBottom+20)||candidates[0]);
                     return;
                 }
-                case 'finale-retry':await autosave.flush();return;
+                case 'finale-save':await saveEvaluations(Number(button.closest('[data-finale-entry]').dataset.finaleEntry));return;
+                case 'finale-save-all':await saveEvaluations();return;
                 case 'finale-review':root.querySelector('[data-finale-footer]')?.scrollIntoView({block:'start'});root.querySelector('[data-finale-footer]')?.focus({preventScroll:true});return;
-                default:await action?.(button.dataset.action);
+                default:if(!saving)await action?.(button.dataset.action);
             }
         });
         paint();
@@ -8033,6 +8061,9 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             <summary class="flex items-center justify-between gap-2 p-3 cursor-pointer text-fashion-gold text-xs font-semibold"><span>${esc(label)}</span><span aria-hidden="true">⌄</span></summary>
             <p class="text-xs text-gray-300 leading-relaxed whitespace-pre-wrap px-3 pb-3">${esc(content)}</p>
         </details>`;
+    const fauJurySaveLabel=(closed,complete)=>closed?'Avaliação indisponível':complete?'Atualizar avaliação':'Salvar avaliação';
+    const fauJurySaveButton=(action,{attributes='',closed=false,complete=false}={})=>
+        `<button type="button" data-action="${action}" ${attributes} ${closed?'disabled':''} class="w-full bg-fashion-gold text-black font-semibold py-2.5 rounded disabled:opacity-50">${fauJurySaveLabel(closed,complete)}</button>`;
     const fauJuryScoring=(key,criteria,scores,{closed=false,finale=false,collection=false,extra='',attributes='',total}={})=>{
         const points=finale?total:scores.reduce((sum,value)=>sum+Number(value),0);
         return `<div class="fau-jury-scoring ${collection?'md:col-span-12':'md:col-span-8'} space-y-4 text-xs" ${attributes}>
@@ -8054,7 +8085,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         const scoring=unit.eligible?fauJuryScoring('finale-'+index,act?finale.lookCriteria:finale.collectionCriteria,scores,{
             closed:locked,finale:true,collection,total:valid?finale.finaleEvaluationTotal(valid):null,
             attributes:`id="fau-finale-scores-${index}" data-finale-body`,
-            extra:collection?fauFinalCritiqueField(finale,{key:index,comment,closed:locked,guest}):''
+            extra:(collection?fauFinalCritiqueField(finale,{key:index,comment,closed:locked,guest}):'')+
+                fauJurySaveButton('finale-save',{closed:locked})
         }):'<p class="md:col-span-8 text-sm text-gray-300">Aguardando a entrega para liberar esta avaliação.</p>';
         return fauJuryCard(`
             <h3 tabindex="-1" class="font-cinzel font-bold text-fashion-gold text-sm">${esc(name)}</h3>
@@ -8126,20 +8158,19 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const complete=unit=>unit.eligible&&!!finale.finaleScores(savedEntry(unit).scores);
             const untouched=(entry,saved)=>entry.scores.every((score,index)=>score===saved.scores[index])&&
                 (entry.comment.trim()===(saved.comment??'').trim());
-            const ready=()=>units.length===15&&units.every((unit,index)=>unit.eligible&&finale.finaleScores(entries[index].scores));
+            const ready=()=>units.length===15&&units.every((unit,index)=>complete(unit)&&untouched(entries[index],savedEntry(unit)));
             const model=()=>({finalists:panel.finalists,units,looks:panel.looks,locked:locked()||submitting});
             let board;
-            const autosave=fauFinaleAutosave(async()=>{
-                if(locked()||auth.currentUser?.uid!==actor||String(globalState.rodada)!==round)return;
-                const prepared=entries.map((entry,index)=>{
-                    const saved=savedEntry(units[index]);
-                    return {...entry,scores:entry.scores.map((value,i)=>fauFinaleValueValid(finale,value)?value:saved.scores[i])};
-                });
+            const persist=async selected=>{
+                if(locked()||auth.currentUser?.uid!==actor||String(globalState.rodada)!==round)
+                    throw new Error('A avaliação desta rodada está indisponível.');
+                const prepared=units.map(savedEntry);
+                for(const {index} of selected)prepared[index]=entries[index];
                 const clean=finale.finaleGuestBallot(prepared,units);
                 if(!clean)throw new Error('Confira o boletim antes de salvar.');
-                if(clean.every((entry,index)=>untouched(entry,savedEntry(units[index]))))return;
                 ballot=await fauFinaleRequest('finale-guests',round,'save',{revision:ballot?.revision||0,entries:clean});
-            },()=>board?.refresh(),1500);
+                return {saved:selected.length};
+            };
             const labels=[...finale.acts.map(finale.actLabel),'The Collection'];
             board=fauFinaleList(root,finale,{
                 model,
@@ -8148,11 +8179,11 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                     return {...entry,complete:complete(unit),dirty:!untouched(entry,savedEntry(unit))};
                 },
                 change:(_unit,index,scores,comment)=>{entries[index]={...entries[index],scores,comment};},
-                autosave,
-                footer:()=>`<div class="space-y-2">
+                persist,
+                footer:saving=>`<div class="space-y-2">
                     <h3 class="font-cinzel text-fashion-gold text-lg">Seu boletim</h3>
                     ${ballot?.submitted?'<p>Boletim definitivo recebido.</p>':!panel.open?'<p>Avaliações encerradas.</p>':
-                        '<p class="text-sm text-gray-300">As notas são salvas como rascunho. Complete as 15 avaliações e confirme o envio para o boletim contar.</p>'}
+                        '<p class="text-sm text-gray-300">Preencha e salve as 15 avaliações. Depois, confirme o envio para o boletim contar.</p>'}
                     <details class="fau-finale-review"><summary>Revisar notas</summary>
                         ${panel.finalists.map(({ate,uid})=>{
                             const group=entries.filter(entry=>entry.uid===uid);
@@ -8163,7 +8194,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                             </div>`;
                         }).join('')}
                     </details>
-                    ${locked()?'':`<button type="button" data-action="guest-submit" class="w-full bg-fashion-gold text-black font-semibold py-3 rounded disabled:opacity-50" ${ready()&&!submitting?'':'disabled'}>Confirmar envio definitivo</button>`}
+                    ${locked()?'':`<button type="button" data-action="guest-submit" class="w-full bg-fashion-gold text-black font-semibold py-3 rounded disabled:opacity-50" ${ready()&&!submitting&&!saving?'':'disabled'}>${submitting?'Enviando…':'Confirmar envio definitivo'}</button>`}
                 </div>`,
                 action:async action=>{
                     if(action!=='guest-submit'||submitting||locked()||!ready())return;
@@ -8172,8 +8203,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                     const controls=[...root.querySelectorAll('[data-finale-score]:enabled, textarea:not([readonly])')];
                     controls.forEach(control=>control.disabled=true);
                     try{
-                        if(!await autosave.flush()||!ready())return;
-                        const clean=finale.finaleGuestBallot(entries,units);
+                        board.refresh();
+                        const clean=finale.finaleGuestBallot(units.map(savedEntry),units);
                         if(!clean||auth.currentUser?.uid!==actor||String(globalState.rodada)!==round)return;
                         ballot=await fauFinaleRequest('finale-guests',round,'submit',{revision:ballot?.revision||0,entries:clean});
                         if(root.isConnected)showToast('Boletim definitivo recebido.');
