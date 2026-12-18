@@ -122,6 +122,7 @@ function mockFirestore(data, { disabled = false, open = false, changed = false }
       const collection = structuredQuery.from[0].collectionId;
       const rows = collection === 'looks' ? data.looks.map(row => [row.id, row])
         : collection === 'avaliacoes' ? data.evaluations.map((row, index) => [String(index), row])
+        : collection === 'criticas_solicitadas' ? (data.critiqueReceipts || []).map((row, index) => [String(index), row])
         : [...profiles].filter(([, profile]) => profile.role === 'jurado');
       const fields = structuredQuery.select.fields.map(({ fieldPath }) => fieldPath);
       return Response.json(rows.map(([id, row]) => ({ document: document(`${collection}/${id}`,
@@ -247,6 +248,25 @@ test('crítica oficial obrigatória pertence à coleção e não altera a pontua
   assert.equal(revised.officialComplete,true);
   assert.deepEqual(revised.rows.map(row=>row.total),before.rows.map(row=>row.total));
   assert.ok(revised.rows[0].units[4].critiques.official.some(mark=>mark.comment==='Crítica geral revisada'));
+});
+
+test('áudio confirmado pela Direção vale como crítica da coleção do jurado correspondente', async () => {
+  const data = fixture();
+  const guest = guestFixture(data);
+  const baseline = calculateFinalJudgment({ ...data, ...guest });
+  data.evaluations.find(mark=>mark.kind===collectionKind&&mark.alvo==='a'&&mark.jurado==='j0').comentAdmin='';
+  const receipt = { round:data.round, juror:'j0', maison:'a', source:'whatsapp', received:true };
+  const publish = () => readOfficialFinale({project:'fake-project',token:'fake-token',uid:'director',
+    round:data.round,guestData:async()=>guest,request:mockFirestore(data)});
+  for(const mismatch of [{received:false},{juror:'j1'},{maison:'b'},{round:'week-01'},{source:'site'}]){
+    data.critiqueReceipts=[{...receipt,...mismatch}];
+    await assert.rejects(publish(),/Faltam críticas obrigatórias/);
+  }
+  data.critiqueReceipts=[receipt];
+  const report=calculateFinalJudgment({...data,...guest});
+  assert.equal(report.progress.official[0].pendingCritiques,0);
+  assert.equal(report.rows[0].units[4].critiques.official.find(mark=>mark.uid==='j0').audioReceived,true);
+  assert.deepEqual((await publish()).rows.map(row=>row.rd),baseline.rows.map(row=>row.total));
 });
 
 test('disputa por categoria alterna a bancada, mantém os pesos e não altera o pódio', () => {

@@ -50,12 +50,13 @@ export async function readOfficialFinale({ project, token, uid, round, guestData
     throw failure(422, 'Confirme os três finalistas oficiais.');
   const roundValues = [{ stringValue: round }];
   if (/^\d+$/.test(round) && String(Number(round)) === round) roundValues.push({ integerValue: round });
-  const [profiles, looks, evaluations, jurors, guestPanel] = await Promise.all([
+  const [profiles, looks, evaluations, jurors, guestPanel, critiqueReceipts] = await Promise.all([
     Promise.all(ids.map(id => doc('perfis', id))),
     query('looks', 'rodada', roundValues, ['uid', 'rodada', 'slot', 'url']),
     query('avaliacoes', 'rodada', roundValues, ['alvo', 'jurado', 'rodada', 'look', 'kind', 'nota', 'notas', 'comentAdmin', 't']),
     query('perfis', 'role', [{ stringValue: 'jurado' }], ['disabled']),
     guestData(state),
+    query('criticas_solicitadas', 'round', [{ stringValue: round }], ['round', 'juror', 'maison', 'source', 'received']),
   ]);
   if (profiles.some(profile => profile?.role !== 'estilista' || profile.disabled || profile.out))
     throw failure(422, 'Confira o cadastro dos três finalistas oficiais.');
@@ -72,7 +73,7 @@ export async function readOfficialFinale({ project, token, uid, round, guestData
   const result = calculateFinalJudgment({
     round, finalists: ids.map((id, i) => ({ uid: id, ate: profiles[i].ate || id })),
     jury: [...jury].map(id => ({ uid: id })), looks, evaluations,
-    guests:guestPanel.guests,ballots:guestPanel.ballots,minimum:settings.minimum,
+    guests:guestPanel.guests,ballots:guestPanel.ballots,minimum:settings.minimum,critiqueReceipts,
   });
   if (result.progress.official.some(member=>member.pendingCritiques))
     throw failure(422, 'Faltam críticas obrigatórias em The Final Critique no Official Jury.');

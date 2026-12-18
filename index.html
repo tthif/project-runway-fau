@@ -6336,14 +6336,19 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         const finalistIds=()=>Array.isArray(globalState.finalistUids)?globalState.finalistUids:[];
         const finalKey=uid=>finale.collectionKey(globalState.rodada,uid);
         const savedFinalScore=key=>finale.finaleScores(evaluations[key]?.nota??evaluations[key]?.notas);
-        const savedFinalCollection=key=>savedFinalScore(key)&&finale.finaleCritique(evaluations[key]?.comentAdmin,true);
+        let finaleCritiqueReceipts=[];
+        const audioReceived=unit=>unit.slot===5&&finale.finaleAudioReceived(finaleCritiqueReceipts,finaleRound,finaleActor,unit.uid);
         let finaleLooksLoaded=false, finaleScoresLoaded=false;
         const finaleFinalists=()=>finalistIds().map(uid=>({
             uid,ate:juryNamesByUid.get(uid)||looks.find(look=>look.uid===uid)?.ate||'Finalista'
         }));
         const finaleUnits=()=>finale.finaleUnits(finaleFinalists(),looks);
         const finaleUnitKey=unit=>unit.slot===5?finalKey(unit.uid):unit.look;
-        const finaleUnitComplete=unit=>unit.eligible&&!!(unit.slot===5?savedFinalCollection(finaleUnitKey(unit)):savedFinalScore(unit.look));
+        const finaleUnitComplete=unit=>{
+            const key=finaleUnitKey(unit);
+            return unit.eligible&&!!savedFinalScore(key)&&
+                (unit.slot!==5||!!finale.finaleCritique(evaluations[key]?.comentAdmin,true)||audioReceived(unit));
+        };
 
         const privateFactions=new Map();
         let revealedFactions=new Map();
@@ -6588,7 +6593,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 const key=finaleUnitKey(unit), draft=finaleDrafts.get(key);
                 return {scores:draft?.scores||savedFinalScore(key)||Array(5).fill(null),
                     comment:draft?.comment??evaluations[key]?.comentAdmin??'',
-                    complete:finaleUnitComplete(unit),dirty:!!draft};
+                    complete:finaleUnitComplete(unit),dirty:!!draft,audioReceived:audioReceived(unit)};
             },
             change:(unit,_index,scores,comment)=>{
                 finaleDrafts.set(finaleUnitKey(unit),{scores,comment});
@@ -6727,7 +6732,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const totalSum = finale?finale.finaleEvaluationTotal(scores):Number(scores.reduce((a, b) => a + b, 0).toFixed(1));
             const commentDraft=draft?.comment??draftComments.get(lookId);
             const critiqueInput=commentDraft??evaluations[lookId]?.comentAdmin??'';
-            const commentAdmin=finale?(isCollection?finale.finaleCritique(critiqueInput,true):''):String(critiqueInput).trim();
+            const commentAdmin=finale?(isCollection?finale.finaleCritique(critiqueInput):''):String(critiqueInput).trim();
             if(commentAdmin===null)throw new Error('Preencha The Final Critique com até 1500 caracteres antes de salvar a coleção.');
             if(!finale&&commentAdmin.length>1500)throw new Error('A crítica deve ter até 1500 caracteres.');
 
@@ -6748,6 +6753,11 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 ]);
                 if(juror.data()?.disabled||(!isAdmin&&juror.data()?.role!=='jurado'))
                     throw new Error('Avaliação reservada à bancada oficial.');
+                if(isCollection&&!commentAdmin){
+                    const receipt=(await tx.get(db.doc(`criticas_solicitadas/${fauCritiqueKey(finaleRound,jurorUid,unit.uid)}`))).data();
+                    if(!finale.finaleAudioReceived(receipt?[receipt]:[],finaleRound,jurorUid,unit.uid))
+                        throw new Error('Escreva a crítica ou aguarde a Direção confirmar o áudio enviado pelo WhatsApp.');
+                }
                 if(snapshots.some((snap,i)=>{
                     const saved=snap.data();
                     return !saved?.url||saved.uid!==targetLook.uid||String(saved.rodada)!==String(state.rodada)||
@@ -6885,6 +6895,10 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         if(juryCanViewLooks() && globalState.themeId==='theme_next_supreme') sub(supremeRef(),snap=>{supremeJuryState=snap.data()||null;refreshSupremeJury();});
 
         if(!juryCanViewLooks()){refreshJuryUI();return;}
+        if(finale)sub(db.collection('criticas_solicitadas').where('juror','==',finaleActor),snap=>{
+            finaleCritiqueReceipts=snap.docs.map(doc=>doc.data());
+            finaleBoard?.refresh();
+        });
         if(fauLegacyCritiqueOpen()&&(!beautyJury||beautyJuryState.jurySecond===true)) fauCritiqueJuryMount();
         sub(db.collection('avaliacoes').where('jurado', '==', currentUser.uid), snap => {
             evaluations = {};
@@ -7818,12 +7832,12 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             return unit.eligible&&(!complete||dirty);
         };
         const saveProblem=(unit,index)=>{
-            const {scores,comment}=read(unit,index);
+            const {scores,comment,audioReceived}=read(unit,index);
             const valid=footer?scores.every(value=>fauFinaleValueValid(finale,value)):!!finale.finaleScores(scores);
             if(!valid)
                 return footer?'Confira as notas de 0 a 10.':'Preencha as cinco notas antes de salvar.';
-            if(unit.slot===5&&finale.finaleCritique(comment,!footer)===null)
-                return footer?'Confira o limite de caracteres da crítica.':'Preencha The Final Critique antes de salvar a coleção.';
+            if(unit.slot===5&&finale.finaleCritique(comment,!footer&&!audioReceived)===null)
+                return footer?'Confira o limite de caracteres da crítica.':'Escreva a crítica ou aguarde a Direção confirmar o áudio enviado pelo WhatsApp.';
             return '';
         };
         const cards=()=>[...root.querySelectorAll('[data-finale-entry]')];
@@ -7848,11 +7862,13 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             root.querySelector('[data-action="finale-pending"]').disabled=!units.some(pending);
             for(const card of visibleCards()){
                 const index=Number(card.dataset.finaleEntry), unit=units[index];
-                const {scores,comment,complete,dirty}=read(unit,index);
+                const {scores,comment,complete,dirty,audioReceived}=read(unit,index);
                 const status=card.querySelector('[data-finale-status]');
                 const started=dirty||scores.some(value=>value!==null)||comment.trim();
                 const total=finale.finaleScores(scores);
-                const needsCritique=!footer&&unit.slot===5&&total&&!finale.finaleCritique(comment,true);
+                const needsCritique=!footer&&unit.slot===5&&total&&finale.finaleCritique(comment,!audioReceived)===null;
+                const audioStatus=card.querySelector('[data-finale-audio]');
+                if(audioStatus)audioStatus.hidden=!audioReceived;
                 status.textContent=!unit.eligible?'○ Entrega pendente':complete&&!dirty?'✓ Avaliação salva':
                     dirty?(needsCritique?'● Alterações não salvas · crítica pendente':'● Alterações não salvas'):
                     footer&&started?'✓ Rascunho salvo':'○ Avaliação pendente';
@@ -8113,7 +8129,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         const id=`fau-final-critique-${guest?'guest':'official'}-${key}`;
         return `<div class="fau-final-panel space-y-2">
             <label for="${esc(id)}" class="block font-cinzel text-sm text-fashion-gold">THE FINAL CRITIQUE
-                <span class="font-normal text-xs text-gray-400">· ${guest?'opcional':'obrigatória'}</span>
+                <span class="font-normal text-xs text-gray-400">· ${guest?'opcional':'texto ou áudio'}</span>
             </label>
             <div id="${esc(id)}-hint" class="text-sm text-gray-300 space-y-2">
                 ${guest?'<p>Deixe sua opinião geral sobre a coleção deste finalista.</p>':`<p>Considere a coleção como um todo e desenvolva sua crítica abordando:</p>
@@ -8122,9 +8138,10 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                         <li>Os looks que mais e menos se destacaram.</li>
                         <li>O desenvolvimento da proposta ao longo dos quatro atos.</li>
                         <li>A identidade autoral e a capacidade criativa do Designer.</li>
-                    </ul>`}
+                    </ul><p>Para enviar em áudio, mande a crítica pelo WhatsApp à Direção e identifique o finalista. Quando a Direção confirmar o recebimento, você pode salvar as notas com o campo de texto em branco.</p>
+                    <p class="text-green-300" data-finale-audio hidden role="status">✓ Áudio recebido pela Direção</p>`}
             </div>
-            <textarea id="${esc(id)}" aria-describedby="${esc(id)}-hint" ${guest?`data-guest-comment="${esc(key)}"`:`data-jury-comment="${esc(key)}" required`} rows="5"
+            <textarea id="${esc(id)}" aria-describedby="${esc(id)}-hint" ${guest?`data-guest-comment="${esc(key)}"`:`data-jury-comment="${esc(key)}"`} rows="5"
                 maxlength="${finale.finalCritiqueLimit}" ${closed?'readonly':''} class="block w-full rounded border border-fashion-700 bg-fashion-950 p-3 text-white">${esc(comment)}</textarea>
         </div>`;
     };
@@ -8521,10 +8538,11 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const round=String(state.rodada);
             const ids=state.finalistUids||[];
             if(ids.length!==3||new Set(ids).size!==3)throw new Error('Confirme os três finalistas oficiais.');
-            const [finale,profiles,lookSnap,scoreSnap,guestPanel]=await Promise.all([
+            const [finale,profiles,lookSnap,scoreSnap,guestPanel,critiqueSnap]=await Promise.all([
                 loadFinale(),Promise.all(ids.map(uid=>db.doc(`perfis/${uid}`).get())),
                 workroomRoundLooks(state.rodada).get(),fauRoundQuery('avaliacoes',state.rodada).get(),
-                officialOnly?{guests:[],ballots:{}}:fauFinaleRequest('finale-guests',round,'admin')
+                officialOnly?{guests:[],ballots:{}}:fauFinaleRequest('finale-guests',round,'admin'),
+                db.collection('criticas_solicitadas').where('round','==',round).get()
             ]);
             if(profiles.some(doc=>doc.data()?.role!=='estilista'||doc.data()?.disabled||doc.data()?.out))
                 throw new Error('Confira o cadastro dos três finalistas oficiais.');
@@ -8538,7 +8556,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const looks=lookSnap.docs.map(doc=>({...doc.data(),id:doc.id}));
             const settings=finale.finaleGuestSettings(state,round);
             const report=finale.calculateFinalJudgment({round,finalists,jury:names,looks,evaluations,
-                guests:guestPanel.guests,ballots:guestPanel.ballots,minimum:settings.minimum});
+                guests:guestPanel.guests,ballots:guestPanel.ballots,minimum:settings.minimum,
+                critiqueReceipts:critiqueSnap.docs.map(doc=>doc.data())});
             return {report,finale,looks,settings,state};
         };
         const fauFinaleFormat=value=>value==null?'Pendente':value.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -8657,14 +8676,25 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const juryGroups=[['official','Official Jury'],['guests','Designers’ Jury']];
             const renderFinalCritique=(row,lookSet)=>{
                 const critiques=row.units.at(-1).critiques;
+                const official=new Map(critiques.official.map(mark=>[mark.uid,mark]));
                 return `<details data-finale-disclosure="critique-${esc(row.uid)}" class="fau-final-panel">
                     <summary class="font-cinzel text-fashion-gold">THE FINAL CRITIQUE</summary>
                     <div class="mt-3 space-y-3">
                         ${fauFinaleGallery(finale,lookSet)}
-                        ${juryGroups.map(([group,title])=>critiques[group].length?`<section class="space-y-2">
-                            <h5 class="font-semibold text-fashion-gold">${title}</h5>
-                            ${critiques[group].map(mark=>`<article class="fau-final-card space-y-1"><strong>${esc(mark.name)}</strong><p class="whitespace-pre-wrap break-words">${esc(mark.comment)}</p></article>`).join('')}
-                        </section>`:'').join('')}
+                        <section class="space-y-2"><h5 class="font-semibold text-fashion-gold">Official Jury</h5>
+                            ${report.progress.official.map(juror=>{
+                                const mark=official.get(juror.uid);
+                                return `<article class="fau-final-card space-y-1">
+                                    <strong>${esc(juror.name)}</strong>
+                                    ${mark?.comment?`<p class="whitespace-pre-wrap break-words">${esc(mark.comment)}</p>`:''}
+                                    ${mark?.audioReceived?'<p class="text-green-300 text-xs">✓ Áudio recebido pelo WhatsApp</p>':mark?.comment?'':'<p class="text-amber-200 text-xs">Crítica pendente</p>'}
+                                    ${state.rankingLiberado?'':`<button type="button" class="fau-command-btn" data-finale-audio-juror="${esc(juror.uid)}" data-finale-audio-designer="${esc(row.uid)}" data-finale-audio-received="${!mark?.audioReceived}">${mark?.audioReceived?'Desfazer registro do áudio':'Recebi áudio'}</button>`}
+                                </article>`;
+                            }).join('')}
+                        </section>
+                        ${critiques.guests.length?`<section class="space-y-2"><h5 class="font-semibold text-fashion-gold">Designers’ Jury</h5>
+                            ${critiques.guests.map(mark=>`<article class="fau-final-card space-y-1"><strong>${esc(mark.name)}</strong><p class="whitespace-pre-wrap break-words">${esc(mark.comment)}</p></article>`).join('')}
+                        </section>`:''}
                     </div>
                 </details>`;
             };
@@ -8766,6 +8796,31 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 finally{busy=false;}
             };
             output.onclick=safeExec(async e=>{
+                const audio=e.target.closest('[data-finale-audio-juror]');
+                if(audio&&current&&!busy){
+                    const juror=current.report.progress.official.find(member=>member.uid===audio.dataset.finaleAudioJuror);
+                    const designer=current.report.rows.find(row=>row.uid===audio.dataset.finaleAudioDesigner);
+                    if(!juror||!designer)throw new Error('Crítica não encontrada na bancada oficial.');
+                    const actor=currentUser.uid, context=resultContext();
+                    const received=audio.dataset.finaleAudioReceived==='true';
+                    const ref=db.doc(`criticas_solicitadas/${fauCritiqueKey(round,juror.uid,designer.uid)}`);
+                    audio.disabled=true;
+                    try{
+                        await db.runTransaction(async tx=>{
+                            const state=await readResultState(tx,context);
+                            if(!isAdmin||auth.currentUser?.uid!==actor||state.rankingLiberado||!fauIsFinale(state)||!state.finalistUids?.includes(designer.uid))
+                                throw new Error('O julgamento mudou. Atualize a prévia.');
+                            const previous=(await tx.get(ref)).data();
+                            if(current.finale.finaleAudioReceived(previous?[previous]:[],round,juror.uid,designer.uid)===received)return;
+                            tx.set(ref,{round,juror:juror.uid,jurorNome:juror.name,maison:designer.uid,
+                                source:received?'whatsapp':'',text:'',received,updatedAt:now()},{merge:true});
+                            tx.update(roundStateRef,{resultsInputVersion:(Number(state.resultsInputVersion)||0)+1});
+                        });
+                        showToast(received?'Áudio registrado.':'Registro de áudio desfeito.');
+                        await refresh();
+                    }finally{audio.disabled=false;}
+                    return;
+                }
                 const selected=e.target.closest('[data-finale-perspective]');
                 if(selected&&current&&Object.hasOwn(current.finale.finalePerspectives,selected.dataset.finalePerspective)){
                     const section=selected.closest('[data-finale-battle]');

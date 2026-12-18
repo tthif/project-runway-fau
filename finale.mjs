@@ -20,6 +20,9 @@ export function finaleCritique(value, required = false) {
   const text = value.trim();
   return required && !text ? null : text;
 }
+export const finaleAudioReceived = (receipts, round, juror, designer) =>
+  receipts.some(receipt => receipt.round === String(round) && receipt.juror === juror &&
+    receipt.maison === designer && receipt.source === 'whatsapp' && receipt.received === true);
 export const collectionKey = (round, uid) => `${collectionKind}_${round}_${uid}`;
 export const actLabel = ({ number, title, chapter }) => `Act ${number} — ${title} (${chapter})`;
 
@@ -46,7 +49,7 @@ export function finaleLooks(looks, uid) {
 
 const evaluationKey = (designer, judge, look) => JSON.stringify([designer, judge, look]);
 
-export function calculateFinale({ round, finalists, jury, looks, evaluations }) {
+export function calculateFinale({ round, finalists, jury, looks, evaluations, critiqueReceipts = [] }) {
   const currentLooks = looks.filter(look => String(look.rodada) === String(round));
   const latest = new Map();
   for (const entry of evaluations) {
@@ -64,7 +67,8 @@ export function calculateFinale({ round, finalists, jury, looks, evaluations }) 
         const entry = eligible && latest.get(evaluationKey(uid, judge, isCollection ? null : look.id));
         const scores = entry ? finaleScores(entry.nota ?? entry.notas) : null;
         return { uid: judge, name, scores, total: scores ? finaleEvaluationTotal(scores) : null,
-          comment: scores && isCollection ? finaleCritique(entry.comentAdmin, true) ?? '' : '' };
+          comment: scores && isCollection ? finaleCritique(entry.comentAdmin, true) ?? '' : '',
+          audioReceived: isCollection && finaleAudioReceived(critiqueReceipts, round, judge, uid) };
       });
       const valid = marks.filter(mark => mark.scores);
       const mean = pick => valid.length ? valid.reduce((sum, mark) => sum + pick(mark), 0) / valid.length : null;
@@ -142,11 +146,11 @@ export function finaleGuestBallot(entries, units, { stored = false } = {}) {
   return clean;
 }
 
-export function calculateFinalJudgment({ round, finalists, jury, looks, evaluations, guests, ballots, minimum }) {
+export function calculateFinalJudgment({ round, finalists, jury, looks, evaluations, guests, ballots, minimum, critiqueReceipts }) {
   const official = jury.filter(judge => !finalists.some(finalist => finalist.uid === judge.uid));
   const currentLooks = looks.filter(look => String(look.rodada) === String(round));
   const units = finaleUnits(finalists, currentLooks);
-  const marks = calculateFinale({ round, finalists, jury: official, looks, evaluations });
+  const marks = calculateFinale({ round, finalists, jury: official, looks, evaluations, critiqueReceipts });
   const officialByUid = new Map(marks.rows.map(row => [row.uid, [...row.acts, row.collection]]));
   const officialMarks = official.map((judge, index) => ({
     ...judge, entries: units.map(({ uid, slot }) => officialByUid.get(uid)[slot-1].marks[index]),
@@ -162,7 +166,7 @@ export function calculateFinalJudgment({ round, finalists, jury, looks, evaluati
   const complete = member => units.length === 15 && member.entries.length === 15 && member.entries.every(mark => mark.scores);
   const panel = (members, guest) => members.map(member => {
     const pendingCritiques = guest ? 0 : units.filter(({slot}, index) =>
-      slot === acts.length + 1 && member.entries[index]?.scores && !member.entries[index].comment).length;
+      slot === acts.length + 1 && member.entries[index]?.scores && !member.entries[index].comment && !member.entries[index].audioReceived).length;
     return { ...member, pendingCritiques, filled:member.filled??member.entries.filter(entry=>entry.scores).length*5,
       status:complete(member) && !pendingCritiques && (!guest || member.submitted) ? 'complete'
         : member.started || member.entries.some(entry => entry.scores) ? 'started' : 'pending' };
@@ -185,7 +189,7 @@ export function calculateFinalJudgment({ round, finalists, jury, looks, evaluati
       const official = group(officialValid), guests = group(guestValid);
       const averageOfficial = mean(official.tenths, o), averageGuests = mean(guests.tenths, g);
       const critiques = units[index].slot === acts.length + 1 ? {
-        official:officialMarks.map(member=>member.entries[index]).filter(mark=>mark.comment),
+        official:officialMarks.map(member=>member.entries[index]).filter(mark=>mark.comment||mark.audioReceived),
         guests:guests.marks.filter(mark=>mark.comment),
       } : null;
       return { ...units[index], official, guests, critiques, averageOfficial, averageGuests, total: weight(averageOfficial, averageGuests),
