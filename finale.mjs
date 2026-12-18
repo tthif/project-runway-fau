@@ -116,6 +116,15 @@ export function finaleUnits(finalists, looks) {
   });
 }
 
+export function nextFinaleEvaluation(units, isComplete, after = -1) {
+  const pending = (unit, index) => unit.eligible && !isComplete(unit, index);
+  const next = units.findIndex((unit, index) => index > after && pending(unit, index));
+  if (next !== -1) return next;
+  const earlier = units.findIndex(pending);
+  if (earlier !== -1) return earlier;
+  return units.findIndex((unit, index) => !isComplete(unit, index));
+}
+
 export function finaleGuestBallot(entries, units, { stored = false } = {}) {
   if (!Array.isArray(entries) || entries.length !== units.length) return null;
   const clean = [];

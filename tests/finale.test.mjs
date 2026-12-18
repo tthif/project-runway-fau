@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { acts, collectionKind, calculateFinale, finaleScores, finaleUnits, calculateFinalJudgment, finaleCategoryBattle, finalePublishedScores } from '../finale.mjs';
+import { acts, collectionKind, calculateFinale, finaleScores, finaleUnits, nextFinaleEvaluation, calculateFinalJudgment, finaleCategoryBattle, finalePublishedScores } from '../finale.mjs';
 import { readOfficialFinale } from '../site-worker/finale.mjs';
 
 function fixture(jurySize = 2) {
@@ -17,6 +17,27 @@ function fixture(jurySize = 2) {
   }));
   return { round, finalists, jury, looks, evaluations };
 }
+
+test('retoma a primeira avaliação pendente, passa pela coleção e avança ao próximo Designer', () => {
+  const { finalists, looks } = fixture();
+  const units = finaleUnits(finalists, looks);
+  const saved = new Set([0, 1, 2, 3]);
+  const complete = (_, index) => saved.has(index);
+  assert.equal(nextFinaleEvaluation(units, complete), 4);
+  saved.add(4);
+  assert.equal(nextFinaleEvaluation(units, complete, 4), 5);
+  for (let index = 5; index < units.length; index++) saved.add(index);
+  assert.equal(nextFinaleEvaluation(units, complete, 14), -1);
+  saved.delete(1);
+  assert.equal(nextFinaleEvaluation(units, complete, 14), 1);
+});
+
+test('uma entrega indisponível não impede avaliar as outras nem conta como concluída', () => {
+  const { finalists, looks } = fixture();
+  const units = finaleUnits(finalists, looks.filter(look => look.id !== 'a-1'));
+  assert.equal(nextFinaleEvaluation(units, () => false), 1);
+  assert.equal(nextFinaleEvaluation(units, unit => unit.eligible), 0);
+});
 
 test('cinco médias de mesmo peso classificam exclusivamente pela final, até 250', () => {
   const data = fixture();
