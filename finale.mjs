@@ -108,9 +108,15 @@ const weightedTenthsOrder = (officialTenths, guestTenths, officialCount, guestCo
     : null;
 export const finaleEligibleGuest = (profile, finalistIds) => profile?.role === 'estilista' &&
   profile.out === true && !profile.disabled && !finalistIds.includes(profile.id);
-export const finaleGuestSettings = (state, round) => state.finaleGuestRound === String(round)
-  ? { open: state.finaleGuestOpen === true, minimum: Math.max(1, Number(state.finaleGuestMinimum) || 1) }
-  : { open: false, minimum: 1 };
+export const finaleJudgingStarted = (state, round, time = Date.now()) =>
+  state.themeId === 'w_finale' && !!state.rodada && String(state.rodada) === String(round) &&
+  (!state.workflowStageRound || String(state.workflowStageRound) === String(round)) &&
+  state.liberado === true && !(Number(state.prazo) > time) &&
+  ['judging', 'voting', 'results', 'next'].includes(state.workflowStage || 'judging');
+export const finaleGuestSettings = (state, round) => ({
+  open: finaleJudgingStarted(state, round) && !state.notasEncerradas && !state.rankingLiberado,
+  minimum: state.finaleGuestRound === String(round) ? Math.max(1, Number(state.finaleGuestMinimum) || 1) : 1,
+});
 
 export function finaleUnits(finalists, looks) {
   return finalists.flatMap(({ uid }) => {

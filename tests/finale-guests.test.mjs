@@ -5,8 +5,8 @@ import { finaleUnits, acts } from '../finale.mjs';
 
 function fixture() {
   const round='final';
-  const state={rodada:round,themeId:'w_finale',liberado:true,finaleGuestRound:round,
-    finaleGuestOpen:true,finaleGuestMinimum:1,finalistUids:['a','b','c']};
+  const state={rodada:round,themeId:'w_finale',liberado:true,workflowStage:'judging',notasEncerradas:false,
+    finaleGuestRound:round,finaleGuestOpen:false,finaleGuestMinimum:1,finalistUids:['a','b','c']};
   const profiles=new Map([
     ...state.finalistUids.map(id=>[id,{role:'estilista',out:id==='a',ate:id}]),
     ['guest',{role:'estilista',out:true,ate:'Eliminado'}],
@@ -46,14 +46,41 @@ test('verifica no backend identidade, eliminação e período em cada operação
   for(const uid of ['guest','juror','active'])await assert.rejects(act(uid,'admin'),{status:403});
   const admin=await act('director','admin');
   assert.deepEqual(admin.guests.map(guest=>guest.uid),['guest','other']);
-  state.finaleGuestOpen=false;
+  state.notasEncerradas=true;
   await assert.rejects(act('guest','save',{entries,revision:0}),{status:409});
   assert.deepEqual(await act('guest','panel'),{open:false,ballot:null,finalists:[],looks:[]});
-  state.finaleGuestOpen=true;
+  state.notasEncerradas=false;
   state.liberado=false;
   await assert.rejects(act('guest','submit',{entries,revision:0}),{status:409});
   state.themeId='other';
   await assert.rejects(act('guest','panel'),{status:409});
+});
+
+test('eliminados abrem e fecham junto com a bancada, mesmo com o controle antigo gravado',async()=>{
+  const {state,act,entries}=fixture();
+  for(const override of [
+    {workflowStage:'runway'}, {workflowStageRound:'outra-rodada'}, {liberado:false},
+    {prazo:Date.now()+60_000}, {notasEncerradas:true}, {rankingLiberado:true},
+  ]){
+    const original={...state};
+    Object.assign(state,{finaleGuestOpen:true,...override});
+    assert.equal((await act('guest','panel')).open,false);
+    await assert.rejects(act('guest','save',{entries,revision:0}),{status:409});
+    for(const key of Object.keys(override)){
+      if(Object.hasOwn(original,key))state[key]=original[key];else delete state[key];
+    }
+  }
+  state.finaleGuestOpen=false;
+  assert.equal((await act('guest','panel')).open,true);
+  await act('guest','save',{entries,revision:0});
+  state.notasEncerradas=true;
+  const closed=await act('guest','panel');
+  assert.equal(closed.open,false);
+  assert.equal(closed.ballot.entries.length,15);
+  state.notasEncerradas=false;
+  const reopened=await act('guest','panel');
+  assert.equal(reopened.open,true);
+  assert.equal(reopened.ballot.revision,1);
 });
 
 test('rascunho não conta, só o próprio boletim é visível e o envio definitivo é único',async()=>{
@@ -77,9 +104,9 @@ test('rascunho não conta, só o próprio boletim é visível e o envio definiti
   tampered[0].look=entries[0].look;
   tampered[0].scores[1]=7.15;
   await assert.rejects(act('guest','submit',{entries:tampered,revision:1}),{status:422});
-  state.finaleGuestOpen=false;
+  state.notasEncerradas=true;
   await assert.rejects(act('guest','submit',{entries,revision:1}),{status:409});
-  state.finaleGuestOpen=true;
+  state.notasEncerradas=false;
   const submitted=await act('guest','submit',{entries,revision:1});
   assert.equal(submitted.submitted,true);
   assert.equal(submitted.revision,2);

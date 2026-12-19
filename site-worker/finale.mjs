@@ -43,7 +43,6 @@ export async function readOfficialFinale({ project, token, uid, round, guestData
   if (state?.themeId !== 'w_finale' || String(state.rodada) !== round || state.notasEncerradas !== true)
     throw failure(409, 'A final mudou ou as avaliações ainda estão abertas.');
   const settings=finaleGuestSettings(state,round);
-  if(settings.open)throw failure(409,'Encerre o Designers’ Jury antes de publicar.');
   const ids = state.finalistUids || [];
   if (!Array.isArray(ids) || ids.length !== 3 || new Set(ids).size !== 3 ||
       ids.some(id => typeof id !== 'string' || !id || id.includes('/')))

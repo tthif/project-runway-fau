@@ -124,7 +124,7 @@ export async function handleFinaleGuests({ store, uid, round, mode, secret, body
     const [state,profile,admin]=await Promise.all([access.doc('config/estado'),access.doc('perfis/'+actorId,profileFields),access.doc('admins/'+actorId)]);
     const ids = designers(state,round);
     if(admin||!finaleEligibleGuest(profile&&{...profile,id:uid},ids))throw fail(403,'Esta avaliação é exclusiva dos Designers eliminados elegíveis.');
-    return { state, ids, open:finaleGuestSettings(state,round).open && state.liberado===true && !state.rankingLiberado };
+    return { state, ids, open:finaleGuestSettings(state,round).open };
   };
   const path=ballotPath(round,uid);
   if(mode==='panel') {

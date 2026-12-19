@@ -6357,7 +6357,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         const beautyDeadlinePassed=()=>Number(globalState.prazo)>0&&Number(globalState.prazo)<=now();
         const beautyFirstOpen=()=>isAdmin||beautyJuryState.juryFirst===true||beautyJuryState.jurySecond===true;
         const beautySecondOpen=()=>isAdmin||beautyJuryState.jurySecond===true;
-        const juryStageOpen = () => !!globalState.rodada && !!globalState.themeId && (beautyJury?beautyFirstOpen():stageAtLeast('judging'));
+        const juryStageOpen = () => !!globalState.rodada && !!globalState.themeId &&
+            (finale?finale.finaleJudgingStarted(globalState,finaleRound):beautyJury?beautyFirstOpen():stageAtLeast('judging'));
         const juryCanViewLooks = () => beautyJury?juryStageOpen():(isAdmin || juryStageOpen());
         const scoresClosed = () => !juryStageOpen() || !!globalState.notasEncerradas;
         const juryStatus = () => !globalState.rodada || !globalState.themeId ? 'Aguardando a abertura da rodada' : !juryStageOpen() ? 'Aguardando a liberação das avaliações' : globalState.notasEncerradas ? 'Notas encerradas · somente consulta' : 'Notas abertas · você pode editar as avaliações salvas';
@@ -6742,8 +6743,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
               const state=(await tx.get(db.doc('config/estado'))).data()||{};
               if(auth.currentUser?.uid!==jurorUid||String(state.rodada)!==String(targetLook.rodada)||state.notasEncerradas)throw new Error('A rodada mudou ou as notas foram encerradas.');
               if(finale){
-                const stage=state.workflowStage||((Number(state.prazo)>now())?'creation':'judging');
-                if(!fauIsFinale(state)||state.finalistUids?.includes(jurorUid)||stageIndex(stage)<stageIndex('judging')||
+                if(!finale.finaleJudgingStarted(state,finaleRound)||state.rankingLiberado||state.finalistUids?.includes(jurorUid)||
                     new Set(state.finalistUids||[]).size!==3||!state.finalistUids.includes(targetLook.uid))
                     throw new Error('A avaliação da final não está liberada para este Designer.');
                 const originals=isCollection?actLooks:[targetLook];
@@ -8149,7 +8149,8 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const [finale,panel]=await Promise.all([loadFinale(),fauFinaleRequest('finale-guests',round,'panel')]);
             if(!root.isConnected)return;
             if(!panel.finalists.length){
-                root.textContent=panel.ballot?.submitted?'Seu boletim definitivo foi recebido.':'A Direção ainda não liberou as avaliações.';
+                root.textContent=panel.ballot?.submitted?'Seu boletim definitivo foi recebido.':
+                    globalState.notasEncerradas||globalState.rankingLiberado?'As avaliações da final foram encerradas.':'A Direção ainda não liberou as avaliações.';
                 return;
             }
             const units=finale.finaleUnits(panel.finalists,panel.looks);
@@ -8707,13 +8708,12 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             return `<section class="space-y-4" aria-label="Grand Finale Control Room">
                 <header class="fau-final-hero"><p>THE FOUR ACTS OF A LEGEND</p><h3>Grand Finale Control Room</h3></header>
                 <section class="space-y-3"><h4 class="fau-final-heading">The Final Judgment</h4>
-                    <div class="fau-final-grid">${progress('official','Official Jury',stageAtLeast('judging')&&!state.notasEncerradas)}${progress('guests','Designers’ Jury',settings.open)}</div>
+                    <div class="fau-final-grid">${progress('official','Official Jury',settings.open)}${progress('guests','Designers’ Jury',settings.open)}</div>
                     <div class="fau-final-card space-y-2">
                       <p>Participação mínima dos convidados <strong>${report.guestCount}/${report.minimum}</strong></p>
                       ${report.guestCount<report.minimum?'<p class="text-amber-200">Mínimo pendente. A publicação aguarda a decisão da Direção.</p>':''}
                       ${state.rankingLiberado?'':`<div class="flex flex-wrap items-end gap-2"><label class="text-xs">Mínimo de boletins<input data-finale-min type="number" min="1" max="${Math.max(1,report.progress.guests.length)}" step="1" value="${report.minimum}" class="block bg-fashion-950 border border-fashion-700 px-2 py-2 rounded"></label>
-                        <button type="button" data-finale-control="minimum" class="fau-command-btn">Salvar mínimo</button>
-                        <button type="button" data-finale-control="window" class="fau-command-btn">${settings.open?'Encerrar':'Liberar'} Designers’ Jury</button></div>`}
+                        <button type="button" data-finale-control="minimum" class="fau-command-btn">Salvar mínimo</button></div>`}
                     </div>
                 </section>
                 <section class="space-y-3"><h4 class="fau-final-heading">The Race for the Crown</h4>
@@ -8825,24 +8825,20 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 const button=e.target.closest('[data-finale-control]');
                 if(!button||!current||busy)return;
                 const {settings,report}=current;
-                const changingMinimum=button.dataset.finaleControl==='minimum';
-                const minimum=changingMinimum?Number(output.querySelector('[data-finale-min]').value):settings.minimum;
-                if(!Number.isInteger(minimum)||minimum<1||(changingMinimum&&minimum>report.progress.guests.length))
+                const minimum=Number(output.querySelector('[data-finale-min]').value);
+                if(!Number.isInteger(minimum)||minimum<1||minimum>report.progress.guests.length)
                     throw new Error('Informe um mínimo entre 1 e o número de convidados elegíveis.');
-                if(changingMinimum&&minimum<settings.minimum&&!productionConfirm(`Reduzir a participação mínima para ${minimum}? Os pesos continuam em 80% e 20%.`))return;
-                if(!changingMinimum&&settings.open&&!productionConfirm('Encerrar as avaliações dos Designers eliminados?'))return;
+                if(minimum<settings.minimum&&!productionConfirm(`Reduzir a participação mínima para ${minimum}? Os pesos continuam em 80% e 20%.`))return;
                 const context=resultContext();
                 await db.runTransaction(async tx=>{
                     const state=await readResultState(tx,context);
                     if(state.rankingLiberado||!fauIsFinale(state)||!fauSameStateValue(current.finale.finaleGuestSettings(state,round),settings))
                         throw new Error('O julgamento mudou. Atualize a prévia.');
-                    if(!changingMinimum&&!settings.open&&(!state.liberado||Number(state.prazo)>now()))
-                        throw new Error('Encerre as entregas e publique a passarela para liberar a avaliação dos convidados.');
-                    tx.update(roundStateRef,{finaleGuestRound:round,finaleGuestOpen:changingMinimum?settings.open:!settings.open,
+                    tx.update(roundStateRef,{finaleGuestRound:round,
                         finaleGuestMinimum:minimum,resultsInputVersion:(Number(state.resultsInputVersion)||0)+1});
                 });
                 button.blur();
-                showToast(changingMinimum?'Participação mínima atualizada.':settings.open?'Designers’ Jury encerrado.':'Designers’ Jury liberado.');
+                showToast('Participação mínima atualizada.');
                 await refresh();
             });
             sub(fauRoundQuery('avaliacoes',globalState.rodada),()=>void refresh());
@@ -8865,7 +8861,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             if(fauIsFinale(globalState)&&!includeInactive){
                 const {report,finale,settings}=await fauFinaleReport();
                 if(!allowIncomplete){
-                    if(settings.open)throw new Error('Encerre o Designers’ Jury antes de publicar.');
+                    if(settings.open)throw new Error('Encerre as avaliações da final antes de publicar.');
                     if(report.progress.official.some(member=>member.pendingCritiques))
                         throw new Error('Faltam críticas obrigatórias em The Final Critique no Official Jury.');
                     if(!report.officialComplete)throw new Error('Há avaliações pendentes no Official Jury.');
@@ -10298,7 +10294,9 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             if(!!state.notasEncerradas===closing)throw new Error('A janela de notas já mudou. Atualize o painel.');
             tx.update(roundStateRef,{notasEncerradas:closing,juryStateRound:context.round,resultsInputVersion:(Number(state.resultsInputVersion)||0)+1});
           });
-          showToast(closing?'Notas dos jurados encerradas.':'Notas dos jurados reabertas.');
+          showToast(fauIsFinale(context.state)?
+            (closing?'Avaliações do júri e dos eliminados encerradas.':'Avaliações do júri e dos eliminados reabertas.'):
+            (closing?'Notas dos jurados encerradas.':'Notas dos jurados reabertas.'));
         });
         const critiqueWindowButton=document.getElementById('fauToggleCritiqueWindow');
         if(critiqueWindowButton)critiqueWindowButton.onclick=safeExec(async()=>{
@@ -11064,7 +11062,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const oldTitles=titleSnapshot?.data();
             if(published&&(!titles||previous.resultsComplete===true||(state.rankingLiberado===true&&oldTitles?.published===true)))throw new Error('O ranking desta Week já foi publicado.');
             if(!state.notasEncerradas)throw new Error('Encerre as notas dos jurados antes de publicar.');
-            const sameRoundInputs=['fase','themeId','elimTipo','naoEliminatoria','semEliminacao','numSubmissoes','finalistUids','critiqueTopCount','critiqueBottomCount','resultsInputVersion','berlinda','castVoteLocks','salvationBallotVersion','finaleGuestRound','finaleGuestOpen','finaleGuestMinimum'];
+            const sameRoundInputs=['fase','themeId','elimTipo','naoEliminatoria','semEliminacao','numSubmissoes','finalistUids','critiqueTopCount','critiqueBottomCount','resultsInputVersion','berlinda','castVoteLocks','salvationBallotVersion','finaleGuestRound','finaleGuestMinimum'];
             if(sameRoundInputs.some(key=>!fauSameStateValue(state[key],context.state[key]))||
               state.modos?.[context.round]!==context.state.modos?.[context.round])throw new Error('A apuração mudou. Confira os dados antes de confirmar novamente.');
             if(published!==!!officialRows||(published&&!sameResultRows(previous.rows,officialRows)))throw new Error('O ranking mudou. Recarregue antes de concluir a publicação.');
@@ -12063,7 +12061,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 workflowStageRound: rid,
                 juryStateRound: rid,
                 critiqueStateRound: rid,
-                ...(finale?{finaleGuestRound:rid,finaleGuestOpen:false,finaleGuestMinimum:1}:{}),
+                ...(finale?{finaleGuestRound:rid,finaleGuestMinimum:1}:{}),
                 regras: $('#newRoundRules').value.trim(),
                 briefing: $('#newRoundBriefing').value.trim() || (SEASON_THEMES[$('#newThemeId').value]?.mandate || ''),
                 proxTema: null, proxOpcoes: [], poderUid: null, poderNome: null,
@@ -14903,6 +14901,8 @@ document.addEventListener('keydown',e=>{if(e.key!=='Enter'&&e.key!==' ')return;c
  const stagesForRound=()=>stages.map(stage=>{
   if(fauIsFinale(globalState)){
    if(stage.elimination||['cast:both','fauOfficialLoad','fauCritiquePublish'].includes(stage.action))return {...stage,elimination:true};
+   if(stage.key==='jury')return {...stage,desc:'Libere as avaliações do júri oficial e dos eliminados. Os eliminados acessam pelo Voting Room.'};
+   if(stage.key==='scores')return {...stage,desc:'Confira as pendências antes de encerrar as avaliações do júri oficial e dos eliminados.'};
    if(stage.key==='resultsPublished')return {...stage,desc:'Confira a pontuação dos quatro atos e de The Collection antes de publicar.'};
   }
   if(fauIsSemifinal(globalState)){
@@ -14940,7 +14940,6 @@ document.addEventListener('keydown',e=>{if(e.key!=='Enter'&&e.key!==' ')return;c
      stage.action==='btnApurarBerlinda'&&!state.pool?'Forme o Elimination Pool antes de apurar o OUT.':'';
    case 'resultsPublished':
     return !state.scores?'Encerre as notas dos jurados.':
-     fauIsFinale(globalState)&&globalState.finaleGuestRound===String(globalState.rodada)&&globalState.finaleGuestOpen?'Encerre o Designers’ Jury na prévia da Grande Final.':
      isCastBallotTypeOpen(globalState,'veto')||isCastBallotTypeOpen(globalState,'fdm')?'Encerre Ícone e Fora de Moda.':'';
    default:return '';
   }
