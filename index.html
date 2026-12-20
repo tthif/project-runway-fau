@@ -8549,7 +8549,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const report=finale.calculateFinalJudgment({round,finalists,jury:names,looks,evaluations,
                 guests:guestPanel.guests,ballots:guestPanel.ballots,minimum:settings.minimum,
                 critiqueReceipts:critiqueSnap.docs.map(doc=>doc.data())});
-            return {report,finale,looks,settings,state};
+            return {report,finale,finalists,looks,settings,state};
         };
         const fauFinaleFormat=value=>value==null?'Pendente':value.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
         const fauFinalePublicMarkup=scores=>`<dl class="fau-final-means">
@@ -8636,9 +8636,54 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 }).join('')}
             </section>`;
         };
-        const fauFinaleAdminMarkup=(data,perspective)=>{
+        const fauFinaleAdminMarkup=(data,perspective,view='overview')=>{
             const {report,finale,looks,settings,state}=data;
             const format=fauFinaleFormat;
+            const views=[['overview','Visão geral'],['critiques','Só críticas'],['scores','Notas por jurado']];
+            const navigation=`<nav class="flex flex-wrap gap-2" aria-label="Consultas da final">
+                ${views.map(([id,label])=>`<button type="button" data-finale-view="${id}" aria-pressed="${view===id}" class="fau-command-btn min-h-[44px] ${view===id?'border-fashion-gold':''}">${label}</button>`).join('')}
+            </nav>`;
+            if(view==='critiques'){
+                const finalists=[...report.rows].sort((a,b)=>a.ate.localeCompare(b.ate,'pt-BR',{sensitivity:'base'}));
+                return `<section class="space-y-3" aria-label="Críticas da final">${navigation}
+                    ${finalists.map(row=>{
+                        const critiques=row.units.at(-1).critiques;
+                        return `<article class="fau-final-card space-y-3"><h4 class="font-cinzel text-fashion-gold">${esc(row.ate)}</h4>
+                            ${[['official','Official Jury'],['guests','Designers’ Jury']].map(([group,title])=>critiques[group].length?`
+                            <section class="space-y-2"><h5 class="font-semibold">${title}</h5>
+                                ${critiques[group].map(mark=>`<div class="border-t border-fashion-700 pt-2"><strong>${esc(mark.name)}</strong>
+                                    ${mark.comment?`<p class="whitespace-pre-wrap break-words">${esc(mark.comment)}</p>`:''}
+                                    ${mark.audioReceived?'<p class="text-green-300 text-xs">Áudio recebido pelo WhatsApp</p>':''}</div>`).join('')}
+                            </section>`:'').join('')}
+                            ${!critiques.official.length&&!critiques.guests.length?'<p class="text-gray-300">Nenhuma crítica registrada.</p>':''}
+                        </article>`;
+                    }).join('')}
+                </section>`;
+            }
+            if(view==='scores'){
+                const size=finale.acts.length+1;
+                return `<section class="space-y-3" aria-label="Notas por jurado">${navigation}
+                    ${report.progress.official.map(juror=>`<details data-finale-disclosure="juror-${esc(juror.uid)}" class="fau-final-panel">
+                        <summary><strong>${esc(juror.name)}</strong> · ${juror.entries.filter(mark=>mark.scores).length}/${juror.entries.length} avaliações com notas</summary>
+                        <div class="space-y-3 mt-2">${data.finalists.map((finalist,index)=>{
+                            const marks=juror.entries.slice(index*size,(index+1)*size);
+                            const scored=marks.filter(mark=>mark.scores);
+                            const total=scored.length===size?finale.finaleEvaluationTotal(scored.map(mark=>mark.total)):null;
+                            return `<article class="fau-final-card space-y-2"><h5 class="font-cinzel text-fashion-gold">${esc(finalist.ate)}${total!==null?` · ${format(total)} / 250`:''}</h5>
+                                ${marks.map((mark,i)=>{
+                                    const act=finale.acts[i];
+                                    const label=act?finale.actLabel(act):'The Collection';
+                                    if(!mark.scores)return `<p>${esc(label)} · Pendente</p>`;
+                                    return `<details class="border-t border-fashion-700 pt-2" data-finale-disclosure="score-${esc(juror.uid)}-${index}-${i}">
+                                        <summary>${esc(label)} · ${format(mark.total)} / 50</summary>
+                                        ${(act?finale.lookCriteria:finale.collectionCriteria).map(([criterion],j)=>`<p class="mt-1">${esc(criterion)} · ${format(mark.scores[j])} / 10</p>`).join('')}
+                                    </details>`;
+                                }).join('')}
+                            </article>`;
+                        }).join('')}</div>
+                    </details>`).join('')||'<p class="text-gray-300">Nenhum jurado disponível.</p>'}
+                </section>`;
+            }
             const stages={complete:'Concluídas',started:'Em andamento',pending:'Pendentes'};
             const progress=(key,title,open)=>{
                 const members=report.progress[key];
@@ -8707,6 +8752,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             };
             return `<section class="space-y-4" aria-label="Grand Finale Control Room">
                 <header class="fau-final-hero"><p>THE FOUR ACTS OF A LEGEND</p><h3>Grand Finale Control Room</h3></header>
+                ${navigation}
                 <section class="space-y-3"><h4 class="fau-final-heading">The Final Judgment</h4>
                     <div class="fau-final-grid">${progress('official','Official Jury',settings.open)}${progress('guests','Designers’ Jury',settings.open)}</div>
                     <div class="fau-final-card space-y-2">
@@ -8749,7 +8795,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             if(!isAdmin||output.finaleMounted)return;
             output.finaleMounted=true;
             const round=String(globalState.rodada);
-            let busy=false, current, lastUpdate, perspective='overall';
+            let busy=false, current, lastUpdate, perspective='overall', view='overview';
             const disclosures=root=>new Map([...root.querySelectorAll('[data-finale-disclosure]')]
                 .map(node=>[node.dataset.finaleDisclosure,node.open]));
             const restoreDisclosures=(root,previous)=>{
@@ -8773,19 +8819,29 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                     const focusedDisclosure=output.contains(active)&&active?.matches('summary')?active.parentElement.dataset.finaleDisclosure:null;
                     const draft=min&&min.value!==min.defaultValue?min.value:null;
                     const focusedPerspective=output.contains(active)?active?.dataset.finalePerspective:null;
-                    output.innerHTML=fauFinaleAdminMarkup(current,perspective);
+                    const focusedView=output.contains(active)?active?.dataset.finaleView:null;
+                    output.innerHTML=fauFinaleAdminMarkup(current,perspective,view);
                     restoreDisclosures(output,open);
                     if(focusedDisclosure){
                         [...output.querySelectorAll('[data-finale-disclosure]')].find(node=>node.dataset.finaleDisclosure===focusedDisclosure)
                             ?.querySelector('summary')?.focus({preventScroll:true});
                     }else if(focusedPerspective){
                         output.querySelector('[data-finale-perspective][aria-pressed=true]')?.focus({preventScroll:true});
+                    }else if(focusedView){
+                        output.querySelector('[data-finale-view][aria-pressed=true]')?.focus({preventScroll:true});
                     }
                     if(draft!==null&&output.querySelector('[data-finale-min]'))output.querySelector('[data-finale-min]').value=draft;
                 }catch(error){lastUpdate=null;if(output.isConnected)output.textContent=error.message;}
                 finally{busy=false;}
             };
             output.onclick=safeExec(async e=>{
+                const viewButton=e.target.closest('[data-finale-view]');
+                if(viewButton&&current&&isAdmin){
+                    view=viewButton.dataset.finaleView;
+                    output.innerHTML=fauFinaleAdminMarkup(current,perspective,view);
+                    output.querySelector('[data-finale-view][aria-pressed=true]')?.focus({preventScroll:true});
+                    return;
+                }
                 const audio=e.target.closest('[data-finale-audio-juror]');
                 if(audio&&current&&!busy){
                     const juror=current.report.progress.official.find(member=>member.uid===audio.dataset.finaleAudioJuror);
