@@ -8688,7 +8688,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                                     const act=finale.acts[i];
                                     const label=act?finale.actLabel(act):'The Collection';
                                     if(!mark.scores?.some(value=>value!==null))return `<p>${esc(label)} · Pendente</p>`;
-                                    return `<details class="border-t border-fashion-700 pt-2" data-finale-disclosure="score-${esc(juror.uid)}-${index}-${i}">
+                                    return `<details class="fau-final-panel" data-finale-disclosure="score-${esc(juror.uid)}-${index}-${i}">
                                         <summary>${esc(label)} · ${scored[i]?`${format(finale.finaleEvaluationTotal(scored[i]))} / 50`:'Notas parciais'}</summary>
                                         ${(act?finale.lookCriteria:finale.collectionCriteria).map(([criterion],j)=>`<p class="mt-1">${esc(criterion)} · ${mark.scores[j]===null?'Pendente':`${format(mark.scores[j])} / 10`}</p>`).join('')}
                                     </details>`;
