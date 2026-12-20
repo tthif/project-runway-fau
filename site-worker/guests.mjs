@@ -95,7 +95,7 @@ const designers = (state, round) => {
 const juryLooks=(store,round,full=false)=>store.query('looks','rodada',roundFilter(round),
   ['uid','rodada','slot','url',...(full?['titulo','mem']:[])]);
 
-export async function readGuestPanelData(store, round, secret, state) {
+export async function readGuestPanelData(store, round, secret, state, {includeDrafts=false}={}) {
   const ids=designers(state,round);
   const profiles=await store.query('perfis','role',[{stringValue:'estilista'}],profileFields);
   const candidates=profiles.filter(profile=>finaleEligibleGuest(profile,ids));
@@ -106,10 +106,15 @@ export async function readGuestPanelData(store, round, secret, state) {
     const stored=await store.doc(path);
     const ballot=await ballotCipher(secret,stored?.sealed,path);
     if(!ballot)return null;
-    const {submitted,entries}=ballot;
-    return [guest.uid,submitted?ballot:{submitted:false,filled:entries.flatMap(entry=>entry.scores).filter(value=>value!==null).length}];
+    return [guest.uid,ballot];
   }));
-  return { ...finaleGuestSettings(state,round), guests, ballots:Object.fromEntries(records.filter(Boolean)) };
+  const ballots=Object.create(null), drafts=Object.create(null);
+  for(const [uid,ballot] of records.filter(Boolean)){
+    const {submitted,entries}=ballot;
+    ballots[uid]=submitted?ballot:{submitted:false,filled:entries.flatMap(entry=>entry.scores).filter(value=>value!==null).length};
+    if(includeDrafts&&!submitted)drafts[uid]=entries;
+  }
+  return { ...finaleGuestSettings(state,round), guests, ballots, ...(includeDrafts?{drafts}:{}) };
 }
 
 export async function handleFinaleGuests({ store, uid, round, mode, secret, body }) {
@@ -118,7 +123,7 @@ export async function handleFinaleGuests({ store, uid, round, mode, secret, body
     const [profile, admin, state] = await Promise.all([store.doc('perfis/'+actorId,profileFields),
       store.doc('admins/'+actorId),store.doc('config/estado')]);
     if(profile?.disabled || (!admin && profile?.role!=='admin'))throw fail(403,'Acesso exclusivo da Direção.');
-    return readGuestPanelData(store,round,secret,state);
+    return readGuestPanelData(store,round,secret,state,{includeDrafts:true});
   }
   const own = async access => {
     const [state,profile,admin]=await Promise.all([access.doc('config/estado'),access.doc('perfis/'+actorId,profileFields),access.doc('admins/'+actorId)]);

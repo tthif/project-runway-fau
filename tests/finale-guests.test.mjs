@@ -95,7 +95,11 @@ test('rascunho não conta, só o próprio boletim é visível e o envio definiti
   assert.ok(!JSON.stringify(stored()).includes('Comentário privado'));
   assert.equal((await act('guest','panel')).ballot.entries[0].scores[0],7.1);
   assert.equal((await act('other','panel')).ballot,null);
-  assert.deepEqual((await act('director','admin')).ballots.guest,{submitted:false,filled:74});
+  const adminDraft=await act('director','admin');
+  assert.deepEqual(adminDraft.ballots.guest,{submitted:false,filled:74});
+  assert.equal(adminDraft.drafts.guest[4].comment,'Comentário privado');
+  assert.equal(adminDraft.drafts.guest[14].scores[1],null);
+  await assert.rejects(act('other','admin'),{status:403});
   await assert.rejects(act('guest','submit',{entries:draft,revision:1}),{status:422});
   await assert.rejects(act('guest','submit',{entries,revision:0}),{status:409});
   const tampered=structuredClone(entries);
@@ -113,6 +117,7 @@ test('rascunho não conta, só o próprio boletim é visível e o envio definiti
   await assert.rejects(act('guest','submit',{entries,revision:2}),{status:409});
   await assert.rejects(act('guest','save',{entries,revision:2}),{status:409});
   assert.equal((await act('director','admin')).ballots.guest.submitted,true);
+  assert.equal((await act('director','admin')).drafts.guest,undefined);
 });
 
 test('convidado finaliza sem crítica e a API rejeita comentários individuais', async()=>{
