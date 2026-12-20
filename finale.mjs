@@ -297,6 +297,59 @@ export function finaleCategoryBattle(report, perspective = 'overall') {
   return {perspective, categories, scoreboard, hasRanking:!!denominators[perspective]};
 }
 
+export function finalePresentation(report) {
+  if (!report.complete || report.tied) throw new Error('A apuração da final ainda não definiu o pódio.');
+  const signature = '“First, you make it work. Then, you make history.”';
+  const name = row => String(row.ate).replace(/[\r\n*~_`]/g, ' ').trim();
+  const score = value => value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const step = (id, title, text, group) => ({ id, title, group, messages: [{ id, text }] });
+  const { categories } = finaleCategoryBattle(report);
+  const ranking = (title, category) => [`*${title}*`, '', ...category.entries.map(row => `${row.position}º lugar — ${name(row)}`)].join('\n');
+  const intros = [
+    'A passarela volta ao ponto de partida. Cada Maison apresenta a referência que deu origem à sua coleção.',
+    'A referência ganha outra forma. Veja como cada Maison reescreveu a própria história.',
+    'As Maisons colocam suas referências à prova. É hora de desafiar as regras que trouxeram cada coleção até aqui.',
+    'A passarela dá lugar ao editorial. Cada Maison apresenta a imagem com que quer ser lembrada.',
+  ];
+  const actsScript = acts.flatMap((act, index) => {
+    const title = `ACT ${act.number} — ${act.title.toUpperCase()}`;
+    return [
+      step(`act-${act.slot}-intro`, `${title} · Apresentação`, `*${title}*\n\n${intros[index]}`),
+      step(`act-${act.slot}-ranking`, `${title} · Resultado`, ranking(title, categories[index])),
+    ];
+  });
+  const critiques = [...report.rows].sort((a, b) => name(a).localeCompare(name(b), 'pt-BR', { sensitivity: 'base' }))
+    .map(row => {
+      const { official, guests } = row.units.at(-1).critiques;
+      const comments = [...official, ...guests].flatMap(mark => [
+        ...(mark.comment ? [mark.comment] : []), ...(mark.audioReceived ? ['Crítica em áudio.'] : []),
+      ].map(comment => `*${String(mark.name || 'Avaliador').replace(/[\r\n*~_`]/g, ' ').trim()}*\n${comment}`));
+      return { id: `critique-${row.uid}`, label: name(row),
+        text: `*${name(row)}*\n\n${comments.join('\n\n') || 'Sem críticas registradas.'}` };
+    });
+  const title = ['THE WINNER', 'RUNNER-UP', '3RD PLACE'];
+  const podium = report.rows.map((row, index) => {
+    const paragraphs = [`*${title[index]}*`, `*${name(row)}*`, `Média geral oficial · *${score(row.total)} / 250*`];
+    if (index === 0) paragraphs.push('Quatro atos, uma Maison e um lugar na história do PROJECT RUNWAY: FAU. A coroa de FOUR ACTS OF A LEGEND é sua.', signature);
+    return step(`place-${index + 1}`, title[index], paragraphs.join('\n\n'), 'THE FINAL RESULTS');
+  }).reverse();
+  const scoreboard = report.rows.map((row, index) => [
+    `*${index + 1}º lugar — ${name(row)}*`,
+    `Official Jury · ${score(row.averageOfficial)} / 250`,
+    `Designers’ Jury · ${score(row.averageGuests)} / 250`,
+    `Média geral oficial · *${score(row.total)} / 250*`,
+  ].join('\n')).join('\n\n');
+  return [
+    step('opening', 'THE FINAL VERDICT', '*THE FINAL VERDICT*\n*FOUR ACTS OF A LEGEND*\n\nTrês Maisons chegaram à última passarela. Vamos revisitar os quatro atos e as coleções antes de revelar quem leva a coroa.'),
+    ...actsScript,
+    step('collection', 'THE COLLECTION VERDICT', ranking('THE COLLECTION VERDICT', categories.at(-1))),
+    { id: 'critiques', title: 'THE FINAL CRITIQUES', messages: [{ id: 'critiques', label: 'Todas as críticas' }, ...critiques] },
+    ...podium,
+    step('scoreboard', 'THE FINAL SCOREBOARD', `*THE FINAL SCOREBOARD*\n\n${scoreboard}`),
+    step('closing', 'Encerramento da temporada', `*SEASON FINALE*\n\nA Direção agradece a cada Maison, à bancada e a quem acompanhou a temporada. A passarela se encerra aqui. O trabalho de vocês fica na história do PROJECT RUNWAY: FAU.\n\n${signature}`),
+  ];
+}
+
 let workroomDraftDatabase;
 export function finaleWorkroomDraft(round, uid) {
   workroomDraftDatabase ??= new Promise((resolve, reject) => {

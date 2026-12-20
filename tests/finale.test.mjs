@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { acts, collectionKind, calculateFinale, finaleScores, finaleUnits, nextFinaleEvaluation, calculateFinalJudgment, finaleCategoryBattle, finalePublishedScores } from '../finale.mjs';
+import { acts, collectionKind, calculateFinale, finaleScores, finaleUnits, nextFinaleEvaluation, calculateFinalJudgment, finaleCategoryBattle, finalePresentation, finalePublishedScores } from '../finale.mjs';
 import { readOfficialFinale } from '../site-worker/finale.mjs';
 
 function fixture(jurySize = 2) {
@@ -144,6 +144,36 @@ const guestFixture=(data, options={})=>{
   const entries=units.map(unit=>({...unit,scores:Array(5).fill(options.score??8),comment:''}));
   return {guests,ballots:{guest:{entries,submitted:true}},minimum:1};
 };
+
+test('roteiro respeita a ordem da revelação, preserva críticas e só divulga médias no pódio e no placar', () => {
+  const data=fixture();
+  ['Zara','Alice','Mia'].forEach((ate,index)=>{data.finalists[index].ate=ate;});
+  // Empate no primeiro ato e liderança diferente no ranking exclusivo das coleções.
+  for(const mark of data.evaluations){
+    if(mark.look==='b-1')mark.nota=Array(5).fill(10);
+    if(mark.kind===collectionKind&&mark.alvo==='b')mark.nota=Array(5).fill(10);
+    if(mark.kind===collectionKind&&mark.alvo==='a')mark.nota=Array(5).fill(9.5);
+  }
+  const guest=guestFixture(data);
+  const original='Linha original.\nUma Maison com identidade.';
+  guest.ballots.guest.entries[4].comment=original;
+  const report=calculateFinalJudgment({...data,...guest});
+  const steps=finalePresentation(report);
+  assert.deepEqual(steps.map(step=>step.id),[
+    'opening','act-1-intro','act-1-ranking','act-2-intro','act-2-ranking','act-3-intro','act-3-ranking',
+    'act-4-intro','act-4-ranking','collection','critiques','place-3','place-2','place-1','scoreboard','closing',
+  ]);
+  assert.equal(steps[2].messages[0].text,'*ACT I — REPRESENT HISTORY*\n\n1º lugar — Zara\n1º lugar — Alice\n3º lugar — Mia');
+  assert.match(steps[9].messages[0].text,/1º lugar — Alice/);
+  for(const step of steps.slice(0,11))for(const message of step.messages)assert.doesNotMatch(message.text||'',/\/ 50|\/ 250|Média geral oficial|THE WINNER/);
+  assert.deepEqual(steps[10].messages.slice(1).map(message=>message.label),['Alice','Mia','Zara']);
+  assert.ok(steps[10].messages.at(-1).text.includes(original));
+  assert.match(steps[11].messages[0].text,/3RD PLACE[^]*Mia[^]*200,00/);
+  assert.match(steps[13].messages[0].text,/THE WINNER[^]*Zara[^]*First, you make it work/);
+  assert.match(steps[14].messages[0].text,/Official Jury[^]*Designers’ Jury[^]*Média geral oficial/);
+  assert.throws(()=>finalePresentation({...report,tied:true}),/ainda não definiu/);
+  assert.throws(()=>finalePresentation({...report,complete:false}),/ainda não definiu/);
+});
 
 test('backend refaz a apuração com o token da Direção e devolve somente o pódio calculado', async () => {
   const data = fixture();

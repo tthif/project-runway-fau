@@ -10270,6 +10270,16 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
           $('#btnPreviewPool').hidden=true;
           for(const mode of ['cast','save'])document.querySelector(`[data-fau-preview="${mode}"]`).hidden=true;
           $('#fauDeskLoad').textContent='Conferir avaliações e classificação';
+          $('#fauDeskCopy').hidden=true;
+          $('#fauDeskWhatsApp').closest('label').hidden=true;
+          $('#fauDeskPrivateSummary').insertAdjacentHTML('beforebegin',`<section class="border border-fashion-gold/40 bg-fashion-950 rounded-xl p-4 space-y-3" aria-label="Roteiro da Grande Final" id="fauFinalePresentation">
+            <div class="space-y-1"><h4 class="font-cinzel text-fashion-gold text-lg">Roteiro da Grande Final</h4>
+                <p class="text-xs text-gray-300">Revelação oficial · domingo, 20/12, às 20h</p></div>
+            <button type="button" class="fau-command-btn" id="fauLoadFinalePresentation">Preparar roteiro para o WhatsApp</button>
+            <p class="text-xs text-gray-300" id="fauFinalePresentationStatus" role="status"></p>
+            <div class="space-y-3" id="fauFinalePresentationSteps"></div>
+          </section>`);
+
           $('#fauPublishAllResults').textContent='Publicar pódio da Grande Final';
           const publication=$('#fauPublishAllResults').parentElement;
           publication.querySelector('p:nth-child(2)').textContent='Publique campeão, vice-campeão e terceiro colocado após a conferência das cinco avaliações.';
@@ -11112,28 +11122,191 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
           return true;
         };
 
+        const fauMountFinalePresentation=(root,steps,context)=>{
+            const version=context.state.resultsInputVersion??null;
+            const key=JSON.stringify(['fau-final-presentation',context.actor,context.round,version]);
+            const edits=new Map(), presented=new Set();
+            let presentationMode=true;
+            try{
+                const saved=JSON.parse(sessionStorage.getItem(key)||'{}');
+                for(const step of steps){
+                    if(saved.presented?.includes(step.id))presented.add(step.id);
+                    for(const {id} of step.messages)if(typeof saved.edits?.[id]==='string')edits.set(id,saved.edits[id]);
+                }
+            }catch{}
+            const store=()=>{
+                try{sessionStorage.setItem(key,JSON.stringify({presented:[...presented],edits:Object.fromEntries(edits)}));}catch{}
+            };
+            const ensureCurrent=()=>{
+                if(!isAdmin||auth.currentUser?.uid!==context.actor||String(globalState.rodada)!==context.round||
+                    !globalState.notasEncerradas||(globalState.resultsInputVersion??null)!==version)
+                    throw new Error('O estado da final mudou. Prepare o roteiro novamente.');
+            };
+            const currentIndex=()=>steps.findIndex(step=>!presented.has(step.id));
+            const canSee=index=>!presentationMode||currentIndex()===-1||index<=currentIndex();
+            const textFor=(step,message)=>(edits.get(message.id)??message.text??
+                [`*${step.title}*`,...step.messages.slice(1).map(item=>textFor(step,item))].join('\n\n')).replace(/\r\n?/g,'\n');
+            const whatsApp='https://api.whatsapp.com/send';
+            const tooLongForLink=text=>encodeURIComponent(text).length>8000;
+            const shareUrl=text=>tooLongForLink(text)?whatsApp:whatsApp+'?text='+encodeURIComponent(text);
+            const buttonClass='fau-command-btn';
+            const renderMessage=(step,message)=>{
+                const text=textFor(step,message);
+                const label=message.label||step.title;
+                return `<div class="space-y-2" data-fau-presentation-message="${esc(message.id)}">
+                    <label class="block text-xs text-fashion-gold">${esc(message.label||'Prévia da mensagem · editável')}
+                        <textarea class="block w-full mt-1 p-2 bg-fashion-950 border border-fashion-700 rounded text-sm text-gray-200" rows="6"
+                            data-fau-presentation-edit aria-label="Editar ${esc(label)}">
+${esc(text)}</textarea>
+                    </label>
+                    <div class="flex flex-wrap gap-2">
+                        <button type="button" class="${buttonClass}" data-fau-presentation-copy>Copiar mensagem</button>
+                        <a class="${buttonClass} inline-flex items-center min-h-[44px]" href="${esc(shareUrl(text))}" target="_blank" rel="noopener noreferrer" data-fau-presentation-share>Compartilhar no WhatsApp</a>
+                    </div>
+                </div>`;
+            };
+            const render=()=>{
+                const next=currentIndex();
+                root.innerHTML=`<div class="flex flex-wrap items-center justify-between gap-2">
+                    <p class="text-xs text-gray-300" role="status">${presented.size}/${steps.length} etapas apresentadas</p>
+                    <div class="flex flex-wrap gap-2">
+                        <button type="button" class="${buttonClass}" data-fau-presentation-mode aria-pressed="${presentationMode}">${presentationMode?'Ver roteiro completo':'Modo de apresentação'}</button>
+                        ${!presentationMode||next===-1?`<button type="button" class="${buttonClass}" data-fau-presentation-copy-all>Copiar roteiro completo</button>`:''}
+                    </div>
+                </div>
+                ${steps.map((step,index)=>{
+                    if(!canSee(index))return `<div class="fau-final-panel text-sm text-gray-400" data-fau-presentation-future>${esc(step.title)} · Pendente</div>`;
+                    const done=presented.has(step.id);
+                    const current=index===next;
+                    return `<details class="fau-final-panel ${step.id==='place-1'?'fau-final-leader':''}" data-fau-presentation-step="${esc(step.id)}" ${current||!presentationMode?'open':''}>
+                        <summary class="min-h-[44px] flex flex-wrap items-center justify-between gap-2">
+                            <span>${step.group?`<small class="block text-gray-300">${esc(step.group)}</small>`:''}<strong>${esc(step.title)}</strong></span>
+                            <span class="text-xs ${done?'text-green-300':'text-gray-300'}">${done?'Apresentada':current?'Em apresentação':'Pendente'}</span>
+                        </summary>
+                        <div class="mt-2 space-y-3">
+                            ${renderMessage(step,step.messages[0])}
+                            ${step.messages.slice(1).map(message=>`<details class="border-t border-fashion-700 pt-2">
+                                <summary class="cursor-pointer text-fashion-gold py-2">${esc(message.label)}</summary>
+                                ${renderMessage(step,message)}
+                            </details>`).join('')}
+                            <button type="button" class="${buttonClass}" data-fau-presentation-mark>${done?'Marcar como pendente':'Marcar como apresentada'}</button>
+                        </div>
+                    </details>`;
+                }).join('')}`;
+            };
+            const entryFor=element=>{
+                const block=element.closest('[data-fau-presentation-step]');
+                const index=steps.findIndex(step=>step.id===block?.dataset.fauPresentationStep);
+                if(index<0||!canSee(index))return null;
+                const step=steps[index];
+                const row=element.closest('[data-fau-presentation-message]');
+                const message=step.messages.find(item=>item.id===row?.dataset.fauPresentationMessage);
+                return {step,row,message};
+            };
+            const copy=async text=>{
+                if(!text.trim())throw new Error('Informe a mensagem antes de copiar.');
+                if(!await fauCopyShareCaption(text))throw new Error('Não foi possível copiar. Selecione o texto da prévia.');
+                showToast('Mensagem copiada.');
+            };
+            root.oninput=safeExec(event=>{
+                if(!event.target.matches('[data-fau-presentation-edit]'))return;
+                ensureCurrent();
+                const entry=entryFor(event.target);
+                if(!entry?.message)return;
+                const {step,row,message}=entry;
+                edits.set(message.id,event.target.value);
+                store();
+                row.querySelector('[data-fau-presentation-share]').href=shareUrl(event.target.value);
+                if(step.id==='critiques'&&message.id!==step.id&&!edits.has(step.id)){
+                    const combined=root.querySelector('[data-fau-presentation-message="critiques"]');
+                    const text=textFor(step,step.messages[0]);
+                    combined.querySelector('textarea').value=text;
+                    combined.querySelector('[data-fau-presentation-share]').href=shareUrl(text);
+                }
+            });
+            root.onclick=safeExec(async event=>{
+                const control=event.target.closest('button, a[data-fau-presentation-share]');
+                if(!control)return;
+                if(control.matches('[data-fau-presentation-share]')){
+                    try{
+                        ensureCurrent();
+                        const entry=entryFor(control);
+                        const text=entry?.message?textFor(entry.step,entry.message):'';
+                        if(!text.trim())throw new Error('Informe a mensagem antes de compartilhar.');
+                        if(tooLongForLink(text)){
+                            event.preventDefault();
+                            if(navigator.canShare?.({text})){
+                                await navigator.share({text});
+                            }else{
+                                if(!await fauCopyShareCaption(text))throw new Error('Selecione e copie o texto da prévia.');
+                                showToast('Mensagem longa copiada. Cole o texto no WhatsApp.');
+                            }
+                        }
+                    }catch(error){event.preventDefault();if(error.name!=='AbortError')throw error;}
+                    return;
+                }
+                ensureCurrent();
+                if(control.matches('[data-fau-presentation-mode]')){
+                    presentationMode=!presentationMode;
+                    render();
+                    root.querySelector('[data-fau-presentation-mode]')?.focus({preventScroll:true});
+                    return;
+                }
+                if(control.matches('[data-fau-presentation-copy-all]')){
+                    if(!presentationMode||currentIndex()===-1)await copy(steps.map(step=>textFor(step,step.messages[0])).join('\n\n'));
+                    return;
+                }
+                const entry=entryFor(control);
+                if(!entry)return;
+                if(control.matches('[data-fau-presentation-copy]')&&entry.message){
+                    await copy(textFor(entry.step,entry.message));
+                }else if(control.matches('[data-fau-presentation-mark]')){
+                    if(presented.has(entry.step.id))presented.delete(entry.step.id);else presented.add(entry.step.id);
+                    store();
+                    render();
+                    const summary=[...root.querySelectorAll('[data-fau-presentation-step]')]
+                        .find(node=>node.dataset.fauPresentationStep===(presentationMode?steps[currentIndex()]?.id:entry.step.id))?.querySelector('summary');
+                    if(summary){summary.focus({preventScroll:true});summary.scrollIntoView({block:'nearest'});}
+                }
+            });
+            render();
+        };
+
         // O Results Desk prepara o anúncio e registra somente a confirmação de envio.
         let fauDeskRound=null;
+        $('#fauLoadFinalePresentation')?.addEventListener('click',safeExec(async event=>{
+          const button=event.currentTarget;
+          if(!isAdmin||!fauIsFinale(globalState))throw new Error('Roteiro exclusivo da Direção na Grande Final.');
+          const context=resultContext();
+          const status=$('#fauFinalePresentationStatus'), host=$('#fauFinalePresentationSteps');
+          button.disabled=true;
+          host.replaceChildren();
+          status.textContent='Conferindo a apuração oficial…';
+          try{
+            if(!context.state.notasEncerradas)throw new Error('Encerre as avaliações da final antes de preparar o roteiro.');
+            const {report,finale}=await fauFinaleReport(context.state);
+            await fauVerifyFinalePublication(context,finale.finalePublishedScores(report.rows));
+            if(!host.isConnected)return;
+            if(!isAdmin||auth.currentUser?.uid!==context.actor||String(globalState.rodada)!==context.round||
+                !globalState.notasEncerradas||globalState.resultsInputVersion!==context.state.resultsInputVersion)
+                throw new Error('O estado da final mudou. Prepare o roteiro novamente.');
+            fauMountFinalePresentation(host,finale.finalePresentation(report),context);
+            fauDeskRound=context.round;
+            status.textContent='';
+          }catch(error){if(status.isConnected)status.textContent=error.message;}
+          finally{button.disabled=false;}
+        }));
         $('#fauDeskLoad').onclick=safeExec(async()=>{
           if(!isAdmin)throw new Error('Acesso exclusivo da produção.');
           const round=String(globalState.rodada||'');
           if(!round)throw new Error('Configure a rodada primeiro.');
-          const snap=await db.collection('ranking_historico').doc(round).get();
           if(fauIsFinale(globalState)){
             const host=$('#fauDeskPrivateSummary');
             if(host.refreshFinale)await host.refreshFinale();
             else fauFinalePreview(host);
-            const result=await fauFinaleReport();
-            if(result.report.complete&&!result.report.tied){
-                $('#fauDeskWhatsApp').value=['*THE FOUR ACTS OF A LEGEND*','',...result.report.rows.map((row,index)=>
-                    `${['CAMPEÃO','VICE-CAMPEÃO','TERCEIRO LUGAR'][index]} · ${row.ate} · ${fauFinaleFormat(row.total)} / 250`)].join('\n');
-                fauDeskRound=round;
-            }else{
-                $('#fauDeskWhatsApp').value='';
-                fauDeskRound=null;
-            }
             return;
           }
+          const snap=await db.collection('ranking_historico').doc(round).get();
           if(!snap.exists)throw new Error('Apure e salve primeiro o ranking oficial da rodada.');
           const rows=Array.isArray(snap.data().rows)?snap.data().rows:[];
           if(!rows.length)throw new Error('Ranking oficial ainda não possui participantes.');
