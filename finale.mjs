@@ -297,14 +297,21 @@ export function finaleCategoryBattle(report, perspective = 'overall') {
   return {perspective, categories, scoreboard, hasRanking:!!denominators[perspective]};
 }
 
-export function finalePresentation(report) {
-  if (!report.complete || report.tied) throw new Error('A apuração da final ainda não definiu o pódio.');
+export function finalePresentation(report, { preview = false } = {}) {
+  const complete = report?.complete && !report.tied;
+  if (!preview && !complete) throw new Error('A apuração da final ainda não definiu o pódio.');
+  const rows = report?.rows ?? [];
   const signature = '“First, you make it work. Then, you make history.”';
   const name = row => String(row.ate).replace(/[\r\n*~_`]/g, ' ').trim();
   const score = value => value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const step = (id, title, text, group) => ({ id, title, group, messages: [{ id, text }] });
-  const { categories } = finaleCategoryBattle(report);
-  const ranking = (title, category) => [`*${title}*`, '', ...category.entries.map(row => `${row.position}º lugar — ${name(row)}`)].join('\n');
+  const categories = rows.length ? finaleCategoryBattle(report).categories : [];
+  const pending = '[Aguardando a apuração]';
+  const ranking = (title, category) => {
+    const entries = category?.entries ?? [];
+    return [`*${title}*`, '', ...(entries.length===3&&entries.every(row=>row.position!==null)
+      ? entries.map(row => `${row.position}º lugar — ${name(row)}`) : [pending])].join('\n');
+  };
   const intros = [
     'A passarela volta ao ponto de partida. Cada Maison apresenta a referência que deu origem à sua coleção.',
     'A referência ganha outra forma. Veja como cada Maison reescreveu a própria história.',
@@ -318,7 +325,7 @@ export function finalePresentation(report) {
       step(`act-${act.slot}-ranking`, `${title} · Resultado`, ranking(title, categories[index])),
     ];
   });
-  const critiques = [...report.rows].sort((a, b) => name(a).localeCompare(name(b), 'pt-BR', { sensitivity: 'base' }))
+  const critiques = [...rows].sort((a, b) => name(a).localeCompare(name(b), 'pt-BR', { sensitivity: 'base' }))
     .map(row => {
       const { official, guests } = row.units.at(-1).critiques;
       const comments = [...official, ...guests].flatMap(mark => [
@@ -328,22 +335,26 @@ export function finalePresentation(report) {
         text: `*${name(row)}*\n\n${comments.join('\n\n') || 'Sem críticas registradas.'}` };
     });
   const title = ['THE WINNER', 'RUNNER-UP', '3RD PLACE'];
-  const podium = report.rows.map((row, index) => {
-    const paragraphs = [`*${title[index]}*`, `*${name(row)}*`, `Média geral oficial · *${score(row.total)} / 250*`];
+  const overallLabel = preview ? 'Média geral provisória' : 'Média geral oficial';
+  const podium = title.map((label, index) => {
+    const row = complete ? rows[index] : null;
+    const paragraphs = [`*${label}*`, row ? `*${name(row)}*` : pending];
+    if(row)paragraphs.push(`${overallLabel} · *${score(row.total)} / 250*`);
     if (index === 0) paragraphs.push('Quatro atos, uma Maison e um lugar na história do PROJECT RUNWAY: FAU. A coroa de FOUR ACTS OF A LEGEND é sua.', signature);
     return step(`place-${index + 1}`, title[index], paragraphs.join('\n\n'), 'THE FINAL RESULTS');
   }).reverse();
-  const scoreboard = report.rows.map((row, index) => [
+  const scoreboard = !complete ? pending : rows.map((row, index) => [
     `*${index + 1}º lugar — ${name(row)}*`,
     `Official Jury · ${score(row.averageOfficial)} / 250`,
     `Designers’ Jury · ${score(row.averageGuests)} / 250`,
-    `Média geral oficial · *${score(row.total)} / 250*`,
+    `${overallLabel} · *${score(row.total)} / 250*`,
   ].join('\n')).join('\n\n');
   return [
     step('opening', 'THE FINAL VERDICT', '*THE FINAL VERDICT*\n*FOUR ACTS OF A LEGEND*\n\nTrês Maisons chegaram à última passarela. Vamos revisitar os quatro atos e as coleções antes de revelar quem leva a coroa.'),
     ...actsScript,
     step('collection', 'THE COLLECTION VERDICT', ranking('THE COLLECTION VERDICT', categories.at(-1))),
-    { id: 'critiques', title: 'THE FINAL CRITIQUES', messages: [{ id: 'critiques', label: 'Todas as críticas' }, ...critiques] },
+    { id: 'critiques', title: 'THE FINAL CRITIQUES', messages: [{ id: 'critiques', label: 'Todas as críticas',
+      ...(!critiques.length ? {text:`*THE FINAL CRITIQUES*\n\n${pending}`} : {}) }, ...critiques] },
     ...podium,
     step('scoreboard', 'THE FINAL SCOREBOARD', `*THE FINAL SCOREBOARD*\n\n${scoreboard}`),
     step('closing', 'Encerramento da temporada', `*SEASON FINALE*\n\nA Direção agradece a cada Maison, à bancada e a quem acompanhou a temporada. A passarela se encerra aqui. O trabalho de vocês fica na história do PROJECT RUNWAY: FAU.\n\n${signature}`),

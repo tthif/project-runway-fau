@@ -173,6 +173,12 @@ test('roteiro respeita a ordem da revelação, preserva críticas e só divulga 
   assert.match(steps[14].messages[0].text,/Official Jury[^]*Designers’ Jury[^]*Média geral oficial/);
   assert.throws(()=>finalePresentation({...report,tied:true}),/ainda não definiu/);
   assert.throws(()=>finalePresentation({...report,complete:false}),/ainda não definiu/);
+  const emptyPreview=finalePresentation(null,{preview:true});
+  assert.deepEqual(emptyPreview.map(step=>step.id),steps.map(step=>step.id));
+  assert.match(emptyPreview.find(step=>step.id==='critiques').messages[0].text,/Aguardando a apuração/);
+  const pendingPreview=finalePresentation({...report,complete:false},{preview:true});
+  assert.match(pendingPreview.find(step=>step.id==='collection').messages[0].text,/1º lugar — Alice/);
+  assert.doesNotMatch(pendingPreview.find(step=>step.id==='place-1').messages[0].text,/Zara|Média geral oficial/);
 });
 
 test('backend refaz a apuração com o token da Direção e devolve somente o pódio calculado', async () => {

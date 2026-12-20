@@ -9503,6 +9503,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             const resultDisclosure=document.createElement('details');
             resultDisclosure.id='fauEpisodeResultsDisclosure';
             resultDisclosure.className='fau-admin-disclosure';
+            resultDisclosure.open=fauIsFinale(globalState);
             resultDisclosure.innerHTML='<summary><span><strong>Apuração, WhatsApp e publicação</strong><small>Conferência detalhada e confirmação oficial</small></span><span aria-hidden="true">⌄</span></summary><div class="fau-admin-disclosure-content"></div>';
             broadcastPanel.append(resultDisclosure);
             resultDisclosure.querySelector('.fau-admin-disclosure-content').append(resultDesk);
@@ -9715,7 +9716,18 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
             tabs.querySelector('#fau-tab-'+id).focus();
           });
           let previous='episode';try{previous=sessionStorage.getItem('fauDirectorTab')||'episode';}catch(e){}activate(previous);
-          shell.addEventListener('click',e=>{const trigger=e.target.closest('[data-production-target]');if(!trigger)return;const dest=document.getElementById(trigger.dataset.productionTarget);const panel=dest?.closest('[role="tabpanel"]');if(panel)activate(panel.id.replace('fau-panel-',''));},true);
+          shell.addEventListener('click',event=>{
+            const trigger=event.target.closest('[data-production-target]');
+            if(!trigger)return;
+            const dest=document.getElementById(trigger.dataset.productionTarget);
+            const panel=dest?.closest('[role="tabpanel"]');
+            if(panel)activate(panel.id.replace('fau-panel-',''));
+            if(dest?.id==='fauFinalePresentation'){
+              document.getElementById('fauEpisodeResultsDisclosure').open=true;
+              dest.querySelector('h4').focus({preventScroll:true});
+              dest.scrollIntoView({block:'start'});
+            }
+          },true);
           // Episode-specific controls: keep the selected challenge in focus.
           const twist=root.querySelector('#fauActiveTwistControls');if(twist?.children.length){const section=twist.closest('section')||twist.parentElement;if(section)episode.prepend(section);}
         })();
@@ -10272,10 +10284,11 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
           $('#fauDeskLoad').textContent='Conferir avaliações e classificação';
           $('#fauDeskCopy').hidden=true;
           $('#fauDeskWhatsApp').closest('label').hidden=true;
-          $('#fauDeskPrivateSummary').insertAdjacentHTML('beforebegin',`<section class="border border-fashion-gold/40 bg-fashion-950 rounded-xl p-4 space-y-3" aria-label="Roteiro da Grande Final" id="fauFinalePresentation">
-            <div class="space-y-1"><h4 class="font-cinzel text-fashion-gold text-lg">Roteiro da Grande Final</h4>
+          $('#fauEpisodeGuide').insertAdjacentHTML('beforebegin',`<button type="button" class="fau-command-btn w-full" data-production-target="fauFinalePresentation">Roteiro da Grande Final</button>`);
+          $('#fauDeskPrivateSummary').insertAdjacentHTML('beforebegin',`<section class="border border-fashion-gold/40 bg-fashion-950 rounded-xl p-4 space-y-3 scroll-mt-32" aria-label="Roteiro da Grande Final" id="fauFinalePresentation">
+            <div class="space-y-1"><h4 tabindex="-1" class="font-cinzel text-fashion-gold text-lg">Roteiro da Grande Final</h4>
                 <p class="text-xs text-gray-300">Revelação oficial · domingo, 20/12, às 20h</p></div>
-            <button type="button" class="fau-command-btn" id="fauLoadFinalePresentation">Preparar roteiro para o WhatsApp</button>
+            <button type="button" class="fau-command-btn" id="fauLoadFinalePresentation">Atualizar roteiro</button>
             <p class="text-xs text-gray-300" id="fauFinalePresentationStatus" role="status"></p>
             <div class="space-y-3" id="fauFinalePresentationSteps"></div>
           </section>`);
@@ -11122,24 +11135,35 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
           return true;
         };
 
-        const fauMountFinalePresentation=(root,steps,context)=>{
+        const fauMountFinalePresentation=(root,steps,context,{verified=true}={})=>{
             const version=context.state.resultsInputVersion??null;
             const key=JSON.stringify(['fau-final-presentation',context.actor,context.round,version]);
+            const narrativeKey=JSON.stringify(['fau-final-presentation-narrative',context.actor,context.round]);
+            const narrative=step=>step.id==='opening'||step.id==='closing'||step.id.endsWith('-intro');
             const edits=new Map(), presented=new Set();
-            let presentationMode=true;
+            let presentationMode=verified;
             try{
-                const saved=JSON.parse(sessionStorage.getItem(key)||'{}');
+                const saved=verified?JSON.parse(sessionStorage.getItem(key)||'{}'):{};
+                const savedNarrative=JSON.parse(sessionStorage.getItem(narrativeKey)||'{}');
                 for(const step of steps){
                     if(saved.presented?.includes(step.id))presented.add(step.id);
-                    for(const {id} of step.messages)if(typeof saved.edits?.[id]==='string')edits.set(id,saved.edits[id]);
+                    for(const {id} of step.messages){
+                        const text=narrative(step)?savedNarrative[id]??saved.edits?.[id]:saved.edits?.[id];
+                        if(typeof text==='string')edits.set(id,text);
+                    }
                 }
             }catch{}
             const store=()=>{
-                try{sessionStorage.setItem(key,JSON.stringify({presented:[...presented],edits:Object.fromEntries(edits)}));}catch{}
+                try{
+                    if(verified)sessionStorage.setItem(key,JSON.stringify({presented:[...presented],edits:Object.fromEntries(edits)}));
+                    sessionStorage.setItem(narrativeKey,JSON.stringify(Object.fromEntries(
+                        steps.filter(narrative).filter(step=>edits.has(step.id)).map(step=>[step.id,edits.get(step.id)])
+                    )));
+                }catch{}
             };
             const ensureCurrent=()=>{
                 if(!isAdmin||auth.currentUser?.uid!==context.actor||String(globalState.rodada)!==context.round||
-                    !globalState.notasEncerradas||(globalState.resultsInputVersion??null)!==version)
+                    (verified&&(!globalState.notasEncerradas||(globalState.resultsInputVersion??null)!==version)))
                     throw new Error('O estado da final mudou. Prepare o roteiro novamente.');
             };
             const currentIndex=()=>steps.findIndex(step=>!presented.has(step.id));
@@ -11156,32 +11180,32 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
                 return `<div class="space-y-2" data-fau-presentation-message="${esc(message.id)}">
                     <label class="block text-xs text-fashion-gold">${esc(message.label||'Prévia da mensagem · editável')}
                         <textarea class="block w-full mt-1 p-2 bg-fashion-950 border border-fashion-700 rounded text-sm text-gray-200" rows="6"
-                            data-fau-presentation-edit aria-label="Editar ${esc(label)}">
+                            data-fau-presentation-edit ${verified||narrative(step)?'':'readonly'} aria-label="${verified||narrative(step)?'Editar':'Prévia de'} ${esc(label)}">
 ${esc(text)}</textarea>
                     </label>
-                    <div class="flex flex-wrap gap-2">
+                    ${verified?`<div class="flex flex-wrap gap-2">
                         <button type="button" class="${buttonClass}" data-fau-presentation-copy>Copiar mensagem</button>
                         <a class="${buttonClass} inline-flex items-center min-h-[44px]" href="${esc(shareUrl(text))}" target="_blank" rel="noopener noreferrer" data-fau-presentation-share>Compartilhar no WhatsApp</a>
-                    </div>
+                    </div>`:''}
                 </div>`;
             };
             const render=()=>{
                 const next=currentIndex();
-                root.innerHTML=`<div class="flex flex-wrap items-center justify-between gap-2">
+                root.innerHTML=`${verified?`<div class="flex flex-wrap items-center justify-between gap-2">
                     <p class="text-xs text-gray-300" role="status">${presented.size}/${steps.length} etapas apresentadas</p>
                     <div class="flex flex-wrap gap-2">
                         <button type="button" class="${buttonClass}" data-fau-presentation-mode aria-pressed="${presentationMode}">${presentationMode?'Ver roteiro completo':'Modo de apresentação'}</button>
                         ${!presentationMode||next===-1?`<button type="button" class="${buttonClass}" data-fau-presentation-copy-all>Copiar roteiro completo</button>`:''}
                     </div>
-                </div>
+                </div>`:'<p class="text-xs text-gray-300">Prévia administrativa · Edite os textos de apresentação. As opções de envio ficam disponíveis após a validação da apuração.</p>'}
                 ${steps.map((step,index)=>{
                     if(!canSee(index))return `<div class="fau-final-panel text-sm text-gray-400" data-fau-presentation-future>${esc(step.title)} · Pendente</div>`;
                     const done=presented.has(step.id);
                     const current=index===next;
-                    return `<details class="fau-final-panel ${step.id==='place-1'?'fau-final-leader':''}" data-fau-presentation-step="${esc(step.id)}" ${current||!presentationMode?'open':''}>
+                    return `<details class="fau-final-panel ${step.id==='place-1'?'fau-final-leader':''}" data-fau-presentation-step="${esc(step.id)}" ${current||verified&&!presentationMode?'open':''}>
                         <summary class="min-h-[44px] flex flex-wrap items-center justify-between gap-2">
                             <span>${step.group?`<small class="block text-gray-300">${esc(step.group)}</small>`:''}<strong>${esc(step.title)}</strong></span>
-                            <span class="text-xs ${done?'text-green-300':'text-gray-300'}">${done?'Apresentada':current?'Em apresentação':'Pendente'}</span>
+                            ${verified?`<span class="text-xs ${done?'text-green-300':'text-gray-300'}">${done?'Apresentada':current?'Em apresentação':'Pendente'}</span>`:''}
                         </summary>
                         <div class="mt-2 space-y-3">
                             ${renderMessage(step,step.messages[0])}
@@ -11189,7 +11213,7 @@ ${esc(text)}</textarea>
                                 <summary class="cursor-pointer text-fashion-gold py-2">${esc(message.label)}</summary>
                                 ${renderMessage(step,message)}
                             </details>`).join('')}
-                            <button type="button" class="${buttonClass}" data-fau-presentation-mark>${done?'Marcar como pendente':'Marcar como apresentada'}</button>
+                            ${verified?`<button type="button" class="${buttonClass}" data-fau-presentation-mark>${done?'Marcar como pendente':'Marcar como apresentada'}</button>`:''}
                         </div>
                     </details>`;
                 }).join('')}`;
@@ -11212,10 +11236,11 @@ ${esc(text)}</textarea>
                 if(!event.target.matches('[data-fau-presentation-edit]'))return;
                 ensureCurrent();
                 const entry=entryFor(event.target);
-                if(!entry?.message)return;
+                if(!entry?.message||(!verified&&!narrative(entry.step)))return;
                 const {step,row,message}=entry;
                 edits.set(message.id,event.target.value);
                 store();
+                if(!verified)return;
                 row.querySelector('[data-fau-presentation-share]').href=shareUrl(event.target.value);
                 if(step.id==='critiques'&&message.id!==step.id&&!edits.has(step.id)){
                     const combined=root.querySelector('[data-fau-presentation-message="critiques"]');
@@ -11226,7 +11251,7 @@ ${esc(text)}</textarea>
             });
             root.onclick=safeExec(async event=>{
                 const control=event.target.closest('button, a[data-fau-presentation-share]');
-                if(!control)return;
+                if(!control||!verified)return;
                 if(control.matches('[data-fau-presentation-share]')){
                     try{
                         ensureCurrent();
@@ -11274,25 +11299,39 @@ ${esc(text)}</textarea>
 
         // O Results Desk prepara o anúncio e registra somente a confirmação de envio.
         let fauDeskRound=null;
-        $('#fauLoadFinalePresentation')?.addEventListener('click',safeExec(async event=>{
+        const finalePresentationButton=$('#fauLoadFinalePresentation');
+        if(finalePresentationButton){
+          const context=resultContext();
+          const host=$('#fauFinalePresentationSteps');
+          loadFinale().then(finale=>{
+            if(host.isConnected&&!host.hasChildNodes()&&isAdmin&&auth.currentUser?.uid===context.actor)
+              fauMountFinalePresentation(host,finale.finalePresentation(null,{preview:true}),context,{verified:false});
+          }).catch(error=>{if(host.isConnected)$('#fauFinalePresentationStatus').textContent=error.message;});
+        }
+        finalePresentationButton?.addEventListener('click',safeExec(async event=>{
           const button=event.currentTarget;
           if(!isAdmin||!fauIsFinale(globalState))throw new Error('Roteiro exclusivo da Direção na Grande Final.');
           const context=resultContext();
           const status=$('#fauFinalePresentationStatus'), host=$('#fauFinalePresentationSteps');
           button.disabled=true;
-          host.replaceChildren();
-          status.textContent='Conferindo a apuração oficial…';
+          status.textContent='Consultando as avaliações…';
           try{
-            if(!context.state.notasEncerradas)throw new Error('Encerre as avaliações da final antes de preparar o roteiro.');
             const {report,finale}=await fauFinaleReport(context.state);
-            await fauVerifyFinalePublication(context,finale.finalePublishedScores(report.rows));
+            let verified=false;
+            let validationMessage='';
+            if(context.state.notasEncerradas){
+              try{
+                await fauVerifyFinalePublication(context,finale.finalePublishedScores(report.rows));
+                verified=true;
+              }catch(error){validationMessage=error.message;}
+            }
             if(!host.isConnected)return;
             if(!isAdmin||auth.currentUser?.uid!==context.actor||String(globalState.rodada)!==context.round||
-                !globalState.notasEncerradas||globalState.resultsInputVersion!==context.state.resultsInputVersion)
-                throw new Error('O estado da final mudou. Prepare o roteiro novamente.');
-            fauMountFinalePresentation(host,finale.finalePresentation(report),context);
-            fauDeskRound=context.round;
-            status.textContent='';
+                (verified&&(!globalState.notasEncerradas||globalState.resultsInputVersion!==context.state.resultsInputVersion)))
+                throw new Error('O estado da final mudou. Atualize o roteiro novamente.');
+            fauMountFinalePresentation(host,finale.finalePresentation(report,{preview:!verified}),context,{verified});
+            fauDeskRound=verified?context.round:null;
+            status.textContent=verified?'Apuração oficial validada.':validationMessage||'Prévia atualizada com as avaliações registradas.';
           }catch(error){if(status.isConnected)status.textContent=error.message;}
           finally{button.disabled=false;}
         }));
