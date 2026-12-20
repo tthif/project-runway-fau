@@ -297,6 +297,66 @@ export function finaleCategoryBattle(report, perspective = 'overall') {
   return {perspective, categories, scoreboard, hasRanking:!!denominators[perspective]};
 }
 
+
+// Private direction dashboard: derives every figure from the same valid ballots as the verdict.
+export function finaleControlSummary(report, looks, state, perspective = 'overall') {
+  if (!Object.hasOwn(finalePerspectives, perspective)) perspective = 'overall';
+  const reference = report.rows[0]?.units[0];
+  const officialCount = reference?.official.marks.length ?? 0;
+  const guestCount = reference?.guests.marks.length ?? 0;
+  const denominators = {overall: 1000 * officialCount * guestCount, official: 10 * officialCount, guests: 10 * guestCount};
+  const rankThrough = (key, through = 5) => {
+    const denominator = denominators[key];
+    return rankFinale(report.rows.map(row => {
+      const units = row.units.slice(0, through);
+      const official = units.reduce((sum, unit) => sum + unit.official.tenths, 0);
+      const guests = units.reduce((sum, unit) => sum + unit.guests.tenths, 0);
+      const order = !denominator ? null : key === 'overall'
+        ? weightedTenthsOrder(official, guests, officialCount, guestCount)
+        : key === 'official' ? official : guests;
+      return {uid:row.uid, ate:row.ate, order, score:order === null ? null : order / denominator};
+    }), denominator);
+  };
+  const standings = Object.fromEntries(Object.keys(finalePerspectives).map(key => [key, rankThrough(key)]));
+  const battle = finaleCategoryBattle(report, perspective);
+  const overallBattle = perspective === 'overall' ? battle : finaleCategoryBattle(report);
+  const trajectory = Array.from({length:5}, (_, index) => ({
+    title: index === 4 ? 'The Collection' : 'Act ' + acts[index].number,
+    rows: rankThrough(perspective, index + 1),
+    max: 50 * (index + 1),
+  }));
+  const delivered = report.rows.reduce((sum, row) => sum + finaleLooks(looks, row.uid).filter(Boolean).length, 0);
+  const expectedLooks = report.rows.length * acts.length;
+  const pendingOfficial = report.progress.official.filter(member => member.status !== 'complete');
+  const pendingCritiques = report.progress.official.reduce((sum, member) => sum + report.rows.reduce((count, _, index) => {
+    const mark = member.entries[index * 5 + 4];
+    return count + (mark?.comment || mark?.audioReceived ? 0 : 1);
+  }, 0), 0);
+  const missingGuests = Math.max(0, report.minimum - guestCount);
+  const blockers = [
+    ...(delivered !== expectedLooks ? [{text: (expectedLooks - delivered) + ' looks indisponíveis ou duplicados', view:'collections'}] : []),
+    ...(!report.officialComplete ? [{text: report.progress.official.length ? pendingOfficial.length + ' membros do Official Jury a concluir' : 'Official Jury ainda sem avaliadores', view:'jury'}] : []),
+    ...(pendingCritiques ? [{text: pendingCritiques + ' críticas oficiais pendentes', view:'critiques'}] : []),
+    ...(missingGuests ? [{text: 'Faltam ' + missingGuests + ' boletins válidos dos Designers', view:'jury'}] : []),
+    ...(report.tied ? [{text:'Empate na classificação ponderada; exige resolução oficial', view:'overview'}] : []),
+    ...(!state.notasEncerradas ? [{text:'Notas ainda abertas', view:'jury'}] : []),
+  ];
+  const ready = report.complete && !report.tied && !!state.notasEncerradas;
+  const selected = standings[perspective];
+  const podium = standings.overall;
+  const leaders = entries => entries.filter(entry => entry.position === 1);
+  const leadOfficial = leaders(standings.official);
+  const leadOverall = leaders(podium);
+  const changed = leadOfficial.length > 0 && leadOverall.length > 0 &&
+    (leadOfficial.length !== leadOverall.length || leadOfficial.some(entry => !leadOverall.some(other => other.uid === entry.uid)));
+  return {
+    perspective, standings, battle, overallBattle, trajectory, selected, podium, leaders:leaders(podium),
+    officialCount, guestCount, delivered, expectedLooks, pendingOfficial, pendingCritiques, missingGuests,
+    ready, blockers, changed, disputes:overallBattle.categories.filter(category => category.disagree).length,
+    status:state.rankingLiberado ? 'published' : ready ? 'ready' : report.complete && !report.tied ? 'complete' : 'pending',
+  };
+}
+
 export function finalePresentation(report, { preview = false } = {}) {
   const complete = report?.complete && !report.tied;
   if (!preview && !complete) throw new Error('A apuração da final ainda não definiu o pódio.');
