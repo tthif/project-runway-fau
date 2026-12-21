@@ -2963,7 +2963,7 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
       const admin=currentUser?.role==='admin';
       const allowed=()=>!!uid&&auth.currentUser?.uid===uid&&currentUser?.uid===uid&&activeTab==='judgesvault'&&getAvailableTabs().includes('judgesvault');
       if(!allowed())return;
-      main.innerHTML='<section id="judgesVault" class="space-y-5"><div class="fau-entrance-stage rounded-2xl border border-fashion-gold/40 p-6"><p class="text-xs tracking-widest text-fashion-gold">SEASON ONE · THE JUDGING ARCHIVE</p><h2 class="font-cinzel text-3xl mt-2">The Judges’ Vault</h2><p class="text-gray-300 mt-2">Por trás de cada veredito. Confira as pontuações e os resultados oficiais.</p></div><div id="jvFinale"></div><div id="jvBody">Carregando avaliações…</div></section>';
+      main.innerHTML='<section id="judgesVault" class="space-y-5"><div class="fau-entrance-stage rounded-2xl border border-fashion-gold/40 p-6"><p class="text-xs tracking-widest text-fashion-gold">SEASON ONE · THE JUDGING ARCHIVE</p><h2 class="font-cinzel text-3xl mt-2">The Judges’ Vault</h2><p class="text-gray-300 mt-2">Por trás de cada veredito. Confira as notas individuais dos jurados e os resultados oficiais.</p></div><div id="jvFinale"></div><div id="jvBody">Carregando avaliações…</div></section>';
       const root=$('#judgesVault'), body=$('#jvBody');
       try {
         const hs=await db.collection('ranking_historico_publico').get();
@@ -2985,22 +2985,47 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
               <div><p class="text-xs tracking-wider text-gray-400 mb-2">NOTAS PONDERADAS</p>${finale.acts.map((act,j)=>scoreLine(finale.actLabel(act),score.acts?.[j],50)).join('')}${scoreLine('The Collection',score.collection,50)}</div></article>`;
           }).join('')}</div><p class="text-xs text-gray-400">Resultado oficial publicado. A nota oficial da final tem escala própria, de 250 pontos.</p></section>`).join('');
         }
-        // The public Vault uses only the official, already published final scorecard.
-        // Historical individual marks and simulations retain their existing admin access.
-        if(!admin){
-          body.innerHTML=publishedFinales.length
-            ? '<p class="text-xs text-gray-400">As avaliações individuais e as simulações da bancada permanecem restritas à Direção.</p>'
-            : '<p class="rounded-xl border border-fashion-700 p-4 text-gray-300">As pontuações oficiais da final aparecerão aqui após a publicação do resultado.</p>';
-          return;
+        // Public users can consult only the named official jury’s published marks.
+        // The Worker never returns guest ballots, critiques or drafts.
+        let as,ls,ps,penaltySnap;
+        if(admin){
+          [as,ls,ps,penaltySnap]=await Promise.all([
+            ...['avaliacoes','looks','perfis'].map(c=>db.collection(c).get()),
+            db.collection('penalidades_rodada').get().catch(error=>{console.warn('Judges’ Vault: penalidades indisponíveis',error);return null;})
+          ]);
+        }else{
+          const published=await fauFinaleRequest('judges-vault','archive');
+          if(!allowed()||!root.isConnected)return;
+          const mockSnap=rows=>({docs:rows.map(({id,...data})=>({id,data:()=>data}))});
+          as=mockSnap(published.assessments);ls=mockSnap(published.looks);ps=mockSnap([]);penaltySnap=null;
+          if(publishedFinales.length&&published.finalAssessments.length){
+            const finale=await loadFinale();
+            if(!allowed()||!root.isConnected)return;
+            const fmt=n=>n.toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1});
+            const html=publishedFinales.map(h=>{
+              const rd=String(h.rodada??h.id);
+              const notes=published.finalAssessments.filter(a=>String(a.rodada)===rd);
+              return `<section class="rounded-xl border border-fashion-700 bg-fashion-900 p-4 space-y-3"><h3 class="font-cinzel text-fashion-gold text-lg">Grand Finale · Official Jury</h3><p class="text-xs text-gray-400">Notas individuais dos jurados e da Direção. Os votos individuais do Designers’ Jury permanecem privados.</p>${h.rows.map(designer=>{
+                const own=notes.filter(a=>a.alvo===designer.uid);
+                const judges=[...new Map(own.map(a=>[a.jurado,a.juradoNome]))];
+                return `<details class="rounded-lg border border-fashion-700 bg-fashion-950 p-3"><summary class="cursor-pointer font-semibold">${esc(designer.ate)}</summary><div class="space-y-3 mt-3">${judges.map(([uid,name])=>{
+                  const entries=own.filter(a=>a.jurado===uid).sort((a,b)=>a.slot-b.slot);
+                  const complete=new Set(entries.map(a=>a.slot)).size===5;
+                  const total=entries.reduce((n,a)=>n+a.nota.reduce((x,y)=>x+y,0),0);
+                  return `<details class="border-t border-fashion-700 pt-3"><summary class="cursor-pointer flex justify-between gap-2"><span>${esc(name)}</span><strong class="text-fashion-gold">${complete?fmt(total)+' / 250':entries.length+'/5 avaliações'}</strong></summary><div class="grid gap-2 mt-3">${entries.map(a=>{
+                    const act=finale.acts[a.slot-1],criteria=a.slot===5?finale.collectionCriteria:finale.lookCriteria;
+                    return `<div class="rounded border border-fashion-700 p-3"><div class="flex justify-between gap-2 text-sm"><strong>${esc(act?finale.actLabel(act):'The Collection')}</strong><b class="text-fashion-gold whitespace-nowrap">${fmt(a.nota.reduce((x,y)=>x+y,0))} / 50</b></div>${criteria.map(([label],i)=>`<div class="flex justify-between gap-2 text-xs py-1"><span>${esc(label)}</span><strong>${fmt(a.nota[i])}</strong></div>`).join('')}</div>`;
+                  }).join('')}</div></details>`;
+                }).join('')||'<p class="text-xs text-gray-400">Sem avaliações disponíveis.</p>'}</div></details>`;
+              }).join('')}</section>`;
+            }).join('');
+            finalBox.insertAdjacentHTML('beforeend',html);
+          }
         }
-        const [as,ls,ps,penaltySnap]=await Promise.all([
-          ...['avaliacoes','looks','perfis'].map(c=>db.collection(c).get()),
-          db.collection('penalidades_rodada').get().catch(error=>{console.warn('Judges’ Vault: penalidades indisponíveis',error);return null;})
-        ]);
         if(!allowed()||!root.isConnected)return;
         const profiles=new Map(docs(ps).map(p=>[p.id,p]));
         const submissions=docs(ls);
-        const looks=new Map((await fauSupremeWinnersOnly(submissions,episodes)).map(l=>[l.id,l]));
+        const looks=new Map((admin?await fauSupremeWinnersOnly(submissions,episodes):submissions).map(l=>[l.id,l]));
         const excludedLooks=new Set(submissions.filter(l=>!looks.has(l.id)).map(l=>l.id));
         if(!allowed()||!root.isConnected)return;
         const judges=new Map(), designers=new Map();

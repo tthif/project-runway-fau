@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readPublishedVault} from '../site-worker/judges-vault.mjs';
+import worker from '../site-worker/index.mjs';
+const value=v=>Array.isArray(v)?{arrayValue:{values:v.map(value)}}:typeof v==='number'?{doubleValue:v}:typeof v==='object'?{mapValue:{fields:encode(v)}}:{stringValue:v};
+const encode=data=>Object.fromEntries(Object.entries(data).map(([k,v])=>[k,value(v)]));
+const document=(id,data)=>({name:'projects/demo/databases/(default)/documents/data/'+id,fields:encode(data)});
+test('vault only returns official published regular assessments and the chosen Supreme',async()=>{
+  const score=[8,9,10,7,6];
+  const episodes=[document('one',{rodada:'one',rows:[{uid:'a',ate:'Maison A'}]}),document('supreme',{rodada:'supreme',themeId:'theme_next_supreme',rows:[{uid:'a',ate:'Maison A'}]}),document('final',{rodada:'final',themeId:'w_finale',rows:[{uid:'a'}],finalScores:[{uid:'a',rd:230}]})];
+  const looks=[document('good',{rodada:'one',uid:'a',slot:1,titulo:'Published',url:'PRIVATE IMAGE'}),document('hidden',{rodada:'one',uid:'b',slot:1}),document('draft',{rodada:'draft',uid:'a',slot:1}),document('old',{rodada:'supreme',uid:'a',slot:1}),document('next',{rodada:'supreme',uid:'a',slot:2}),document('final-look',{rodada:'final',uid:'a',slot:1})];
+  const assess=(id,rodada,look,alvo='a',nota=score)=>document(id,{rodada,look,alvo,jurado:'judge',juradoNome:'Jury',nota,comentAdmin:'PRIVATE COMMENT'});
+  const evaluations=[assess('ok','one','good'),assess('no','one','hidden','b'),assess('draft','draft','draft'),assess('old','supreme','old'),assess('next','supreme','next'),assess('final','final','final-look'),document('collection',{rodada:'final',alvo:'a',jurado:'judge',kind:'final_collection',nota:score}),document('guest-mark',{rodada:'one',alvo:'a',look:'good',jurado:'guest',nota:score}),assess('invalid','one','good','a',[11,1,1,1,1]),assess('cross-round','supreme','good')];
+  const calls=[];
+  const request=async(url,options)=>{
+    if(url.endsWith('/supreme_etapas/supreme'))return Response.json(document('supreme',{phase:'selected',winners:[{uid:'a',slot:2}]}));
+    const query=JSON.parse(options.body).structuredQuery;
+    const c=query.from[0].collectionId;calls.push(c);
+    const data=({ranking_historico_publico:episodes,looks,avaliacoes:evaluations,perfis:[document('judge',{role:'jurado',nomeJurado:'Jury',email:'SECRET EMAIL'}),document('guest',{role:'estilista',ate:'Guest'})]})[c];
+    return Response.json(data.map(document=>({document})));
+  };
+  const output=await readPublishedVault({project:'demo',token:'server-token',request});
+  assert.deepEqual(output.assessments.map(a=>a.look),['good','next']);
+  assert.deepEqual(output.finalAssessments.map(a=>a.slot),[1,5]);
+  assert.ok(output.assessments.every(a=>a.juradoNome==='Jury'));
+  assert.ok(output.finalAssessments.every(a=>a.juradoNome==='Jury'));
+  assert.ok(!JSON.stringify(output).includes('SECRET EMAIL'));
+  assert.ok(!JSON.stringify(output).includes('guest-mark'));
+  assert.deepEqual(output.looks.map(l=>l.id),['good','next']);
+  assert.ok(!JSON.stringify(output).includes('PRIVATE'));
+  assert.ok(!calls.includes('finale_guest_private'));
+});
+test('vault requires an authenticated request and refuses invalid tokens',async()=>{
+  const url='https://fau.example/judges-vault?round=archive';
+  const denied=await worker.fetch(new Request(url,{method:'POST'}),{});
+  assert.equal(denied.status,401);
+  assert.equal(denied.headers.get('Cache-Control'),'no-store');
+  const invalid=await worker.fetch(new Request(url,{method:'POST',headers:{Authorization:'Bearer invalid'}}),{FINALE_REQUEST_LIMIT:{async limit(){return {success:true}}}});
+  assert.equal(invalid.status,401);
+});

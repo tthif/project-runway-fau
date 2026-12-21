@@ -1,6 +1,7 @@
 import { getAccessToken, verifyFirebaseUser } from './firebase.mjs';
 import { guestStore, handleFinaleGuests, readGuestPanelData } from './guests.mjs';
 import { readOfficialFinale } from './finale.mjs';
+import { readPublishedVault } from './judges-vault.mjs';
 
 const apiHeaders = { 'Cache-Control':'no-store' };
 const bodyLimit = 96_000;
@@ -37,7 +38,8 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const publication = url.pathname === '/validate-finale';
-    if (!publication && url.pathname !== '/finale-guests') return env.ASSETS.fetch(request);
+    const vault = url.pathname === '/judges-vault';
+    if (!vault && !publication && url.pathname !== '/finale-guests') return env.ASSETS.fetch(request);
 
     const respond = (status, error, headers = {}) =>
       Response.json({ error }, { status, headers:{ ...apiHeaders, ...headers } });
@@ -60,10 +62,14 @@ export default {
         return respond(429, 'Muitas solicitações. Tente novamente em instantes.');
       const token = authorization.slice(7);
       const project = env.FIREBASE_PROJECT;
-      const uid = await verifyFirebaseUser(token, project);
+      const uid = await verifyFirebaseUser(token, project, {allowAnonymous:vault});
       if (!uid) return respond(401, 'A sessão da Grande Final é inválida.');
 
       const service = async () => guestStore({ project, token:await getAccessToken(env) });
+      if (vault) {
+        const result = await readPublishedVault({project,token:await getAccessToken(env)});
+        return Response.json(result,{headers:apiHeaders});
+      }
       const secret = env.FINALE_BALLOT_KEY;
       if (publication) {
         const result = await readOfficialFinale({ project, token, uid, round,

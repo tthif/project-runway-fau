@@ -14,7 +14,7 @@ function decodeBase64url(value) {
   return Uint8Array.from(atob(value.replaceAll('-', '+').replaceAll('_', '/')), char => char.charCodeAt(0));
 }
 
-export async function verifyFirebaseUser(token, project) {
+export async function verifyFirebaseUser(token, project, {allowAnonymous=false}={}) {
   if (!/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token) || token.length > 4096) return null;
   const [header, payload, signature] = token.split('.');
   let keyInfo, claims;
@@ -29,7 +29,7 @@ export async function verifyFirebaseUser(token, project) {
       claims?.iss !== `https://securetoken.google.com/${project}` || claims.aud !== project ||
       !Number.isFinite(claims.exp) || claims.exp <= now || !Number.isFinite(claims.iat) || claims.iat > now ||
       typeof claims.sub !== 'string' || !claims.sub || claims.sub.length > 128 || claims.sub.includes('/') ||
-      claims.firebase?.sign_in_provider === 'anonymous') return null;
+      (!allowAnonymous && claims.firebase?.sign_in_provider === 'anonymous')) return null;
   if (!cachedKeys || cachedKeys.expires <= now) {
     const response = await fetch(firebaseKeysUrl);
     const { keys } = await readResponse(response, 'Chaves de autenticação Firebase');
