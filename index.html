@@ -5670,12 +5670,15 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
           if(!people.has(uid))people.set(uid,{uid,name:name||'Designer',wins:0,icons:0,highs:0,foras:0,rounds:new Set(),achievements:[]});
           const p=people.get(uid);if(name&&p.name==='Designer')p.name=name;return p;
         };
-        // A imagem só pode ser ligada ao vencedor quando o arquivo público
-        // identifica explicitamente o UID e há uma única imagem publicada elegível.
-        // Em desafios de múltiplos looks, a galeria não adivinha qual venceu.
+        // Usar somente looks oficialmente publicados do Designer premiado.
+        // Na Grande Final, o Ato IV (Make History) representa a coleção vencedora.
         const findImage=(round,uid)=>{
           const candidates=publications.filter(x=>roundKey(x.round)===roundKey(round)&&x.uid===uid&&typeof x.image==='string'&&/^(https:\/\/|data:image\/(?:jpeg|png|webp);base64,)/i.test(x.image));
-          const eligible=archiveWeekNumber(round)===5?candidates.filter(x=>x.beautySlot===1):candidates;
+          const isFinale=fauRoundThemeId(round,roundMetadata.get(roundKey(round)))==='w_finale';
+          const eligible=isFinale?candidates.filter(x=>{
+            if(x.slot!=null&&x.slot!==''&&Number(x.slot)!==0)return Number(x.slot)===4;
+            return x.sourceLookId===`${x.round}_${x.uid}_3`;
+          }):archiveWeekNumber(round)===5?candidates.filter(x=>x.beautySlot===1):candidates;
           return fauArchiveUniqueImage(eligible);
         };
         rounds.forEach(({round,rank,title})=>{
@@ -5709,9 +5712,10 @@ body:has(#fauUnifiedOperations) #fauOptimizeBtn{display:none!important}
         });
         const hall=[...grouped.values()].sort((a,b)=>compareRounds(b.round,a.round)).map(a=>{
           const pub=findImage(a.round,a.uid),types=[...a.types].map(t=>/^WIN$/i.test(t)?'Winner da Rodada':t).join(' + ');
+          const finaleAward=fauRoundThemeId(a.round,roundMetadata.get(roundKey(a.round)))==='w_finale';
           return `<article class="rounded-xl border border-fashion-gold/25 bg-fashion-950 overflow-hidden">
             ${pub?`<img src="${esc(pub.image)}" loading="lazy" alt="Look publicado de ${esc(a.name)}" class="w-full aspect-[3/4] object-cover fau-archive-img">`:`<div class="aspect-[3/4] bg-fashion-900 flex items-center justify-center text-gray-400 text-xs text-center p-4">Criação premiada · imagem não identificada com segurança</div>`}
-            <div class="p-4"><p class="text-[10px] tracking-widest text-fashion-gold">${esc(types)} · ${esc(weekLabel(a.round))}</p><h4 class="font-cinzel text-white mt-2">${esc(a.name)}</h4>${archiveWeekNumber(a.round)===5&&pub?`<p class="text-xs text-fashion-gold mt-2">MY VISION · ${esc(pub.title||"")}</p><details class="text-xs mt-2"><summary>Ver conceito</summary><p>${esc(pub.description||"")}</p></details>`:""}</div>
+            <div class="p-4"><p class="text-[10px] tracking-widest text-fashion-gold">${esc(types)} · ${esc(weekLabel(a.round))}</p><h4 class="font-cinzel text-white mt-2">${esc(a.name)}</h4>${finaleAward&&pub?'<p class="text-xs text-fashion-gold mt-2">ACT IV · MAKE HISTORY</p>':''}${archiveWeekNumber(a.round)===5&&pub?`<p class="text-xs text-fashion-gold mt-2">MY VISION · ${esc(pub.title||"")}</p><details class="text-xs mt-2"><summary>Ver conceito</summary><p>${esc(pub.description||"")}</p></details>`:""}</div>
           </article>`;
         }).join('');
         // Hall of Shame: somente Fora de Moda oficialmente publicado.
